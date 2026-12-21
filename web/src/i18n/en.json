@@ -1,0 +1,32 @@
+{
+  "language": "language",
+  "flora": {
+    "theme": { "theme": "theme", "light": "light", "dark": "dark", "system": "system" },
+    "header": { "open": "open menu", "close": "close menu" }
+  },
+  "nav": {
+    "github": "github",
+    "privacy": "privacy",
+    "terms": "terms",
+    "legal": "© 2026 binary garden · agpl"
+  },
+  "source": "source",
+  "news": {
+    "topics": {
+      "general": "top stories",
+      "world": "world",
+      "business": "business",
+      "technology": "technology",
+      "science": "science",
+      "health": "health",
+      "sports": "sports",
+      "entertainment": "entertainment"
+    },
+    "today": "today",
+    "note": "note",
+    "skipped": "nothing to report here today.",
+    "none": "no news yet.",
+    "missing": "there's no news for that day.",
+    "error": "couldn't load the news."
+  }
+}

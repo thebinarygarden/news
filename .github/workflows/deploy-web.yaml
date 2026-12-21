@@ -1,0 +1,60 @@
+name: Deploy the page to Google Cloud Run
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'web/**'
+      - '.github/workflows/deploy-web.yaml'
+
+env:
+  IMAGE: bg-news
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # keyless GCP login (Workload Identity Federation)
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Authenticate with Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: projects/68521433417/locations/global/workloadIdentityPools/github/providers/github
+          service_account: bg-cicd@binarygarden.iam.gserviceaccount.com
+
+      - name: Setup Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3
+        with:
+          project_id: binarygarden
+
+      - name: Authenticate Docker to Google Cloud Artifact Registry
+        run: |
+          gcloud auth configure-docker us-central1-docker.pkg.dev
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v7
+        with:
+          context: web
+          push: true
+          tags: us-central1-docker.pkg.dev/binarygarden/bg-images/${{ env.IMAGE }}:${{ github.sha }}
+          no-cache: true
+
+      # The service runs as bg-news-runtime, not bg-cicd: the running server
+      # only reads the news bucket, and never deploys anything.
+      - name: Deploy to Google Cloud Run
+        run: |
+          gcloud run deploy bg-news \
+          --image us-central1-docker.pkg.dev/binarygarden/bg-images/${{ env.IMAGE }}:${{ github.sha }} \
+          --port=8080 \
+          --region us-central1 \
+          --allow-unauthenticated \
+          --service-account bg-news-runtime@binarygarden.iam.gserviceaccount.com

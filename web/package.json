@@ -1,0 +1,33 @@
+{
+  "name": "news-web",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-or-later",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server/server.ts & vite",
+    "build": "vite build",
+    "start": "node server/server.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@binarygarden/flora": "^0.1.9",
+    "@fontsource/hanken-grotesk": "^5",
+    "@google-cloud/storage": "^9.1.0",
+    "@hono/node-server": "^2",
+    "hono": "^4",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@vitejs/plugin-react": "^6",
+    "typescript": "^5.9.3",
+    "vite": "^8",
+    "vitest": "^5"
+  },
+  "packageManager": "pnpm@12.4.1+sha512.2e81e399d73fe8390dab25e06aa788ab7a5908248d2f5a370f82b481147a6a7a367bf8048f9a6fdb6460f21a66f0542dedb8b94ca2c8723596741920b1656d4c"
+}

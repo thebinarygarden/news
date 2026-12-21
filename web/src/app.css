@@ -1,0 +1,145 @@
+/* Page layout for news.binarygarden.com. Components come from flora; this is
+   only scaffolding. Unlayered, so it wins over flora's component layer. */
+
+/* ------------------------------------------------------------------ news */
+.news {
+  /* the height of the pinned day bar */
+  --days-h: var(--space-12);
+  max-width: var(--container-sm);
+  margin: 0 auto;
+  /* no space above or below the day bar: at rest it sits where it pins */
+  padding: 0 var(--gutter) var(--space-24);
+  display: grid;
+}
+.news-topics {
+  display: grid;
+  gap: var(--space-8);
+  /* a grid item will not shrink below its content, and the tab row is wide */
+  min-width: 0;
+}
+.news-topics > * {
+  min-width: 0;
+}
+/* the topics stay pinned under the header and the day bar while the
+   stories scroll, as flora's site does its section nav */
+.news-topics .fl-tabs {
+  position: sticky;
+  top: calc(60px + var(--days-h));
+  z-index: 9;
+  background: oklch(from var(--surface-page) l c h / 0.9);
+  backdrop-filter: blur(var(--blur-overlay));
+}
+/* the day control: centred at the top of the page, and pinned under the
+   header once scrolled past */
+.news-days {
+  position: sticky;
+  top: 60px;
+  z-index: 9;
+  height: var(--days-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-4);
+  font: var(--type-small);
+  color: var(--text-body);
+  background: oklch(from var(--surface-page) l c h / 0.9);
+  backdrop-filter: blur(var(--blur-overlay));
+}
+/* the day on screen leads; the days either side are quieter */
+.news-days [aria-current] {
+  font: var(--type-body);
+  font-weight: var(--weight-semibold);
+}
+/* the way back to the latest day sits at the right edge, so the day on
+   screen stays centred whether it shows or not */
+.news-days .fl-btn {
+  position: absolute;
+  right: 0;
+}
+.news-days a:not(.fl-btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+.news-days a:not(.fl-btn):hover {
+  color: var(--text-body);
+}
+.news-stories {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-10);
+}
+.news-story {
+  display: grid;
+  gap: var(--space-3);
+  /* a link to one story lands below the header, the day bar and the topics */
+  scroll-margin-top: calc(60px + var(--days-h) + var(--space-16));
+}
+/* the selected story: a rule in the margin beside it */
+.news-story {
+  position: relative;
+}
+.news-story[data-selected]::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 calc(var(--space-3) * -1);
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
+}
+.news-story h2 {
+  font: var(--type-h2);
+  margin: 0;
+  text-wrap: balance;
+}
+/* a headline links to its own story, without looking like a link */
+.news-story h2 a {
+  color: inherit;
+  text-decoration: none;
+}
+.news-story p {
+  margin: 0;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+/* a topic's thought: the lead paragraph of its tab, ruled off from the stories */
+.news-thought {
+  margin: var(--space-2) 0 var(--space-10);
+  padding-bottom: var(--space-8);
+  border-bottom: 1px solid var(--line-1);
+  color: var(--text-body);
+  text-wrap: pretty;
+}
+.news-earlier a,
+.news-sources a {
+  color: var(--text-body);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+/* a continuing story: today's summary heads the timeline, read like any summary */
+.news-earlier .fl-timeline-item:first-child .fl-timeline-content {
+  font: inherit;
+  color: inherit;
+}
+/* a story's sources: every publisher once; a picked one lists its articles */
+.news-sources-publishers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.news-sources .fl-tag {
+  text-transform: lowercase;
+}
+.news-sources ul {
+  margin: var(--space-3) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-2);
+  font: var(--type-small);
+}

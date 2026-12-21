@@ -1,0 +1,32 @@
+{
+  "language": "idioma",
+  "flora": {
+    "theme": { "theme": "tema", "light": "claro", "dark": "oscuro", "system": "sistema" },
+    "header": { "open": "abrir menú", "close": "cerrar menú" }
+  },
+  "nav": {
+    "github": "github",
+    "privacy": "privacidad",
+    "terms": "términos",
+    "legal": "© 2026 binary garden · agpl"
+  },
+  "source": "código",
+  "news": {
+    "topics": {
+      "general": "titulares",
+      "world": "mundo",
+      "business": "economía",
+      "technology": "tecnología",
+      "science": "ciencia",
+      "health": "salud",
+      "sports": "deportes",
+      "entertainment": "cultura"
+    },
+    "today": "hoy",
+    "note": "nota",
+    "skipped": "hoy no hay nada que contar aquí.",
+    "none": "todavía no hay noticias.",
+    "missing": "no hay noticias de ese día.",
+    "error": "no se pudieron cargar las noticias."
+  }
+}

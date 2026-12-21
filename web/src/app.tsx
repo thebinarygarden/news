@@ -1,0 +1,180 @@
+import { useEffect, useState } from 'react';
+import { EmptyState } from '@binarygarden/flora/ui';
+import { TOPICS, isTopic, type Day, type Topic } from '../shared/files.ts';
+import { newsAddress, readAddress, type View } from './address.ts';
+import { DayNav } from './components/day-nav.tsx';
+import { SiteFoot, SiteNav } from './components/site-chrome.tsx';
+import { Stories } from './components/stories.tsx';
+import { Topics } from './components/topics.tsx';
+import { useLocale } from './i18n/index.tsx';
+
+// Every answer asked for in this visit, kept: a day already read, or loaded
+// ahead, opens at once. A failed request is forgotten, so it can be asked again.
+const asking = new Map<string, Promise<unknown>>();
+const answered = new Map<string, unknown>();
+
+function load(url: string) {
+  let answer = asking.get(url);
+  if (!answer) {
+    answer = fetch(url)
+      .then((response) => {
+        if (!response.ok) throw new Error(String(response.status));
+        return response.json();
+      })
+      .then(
+        (data) => {
+          answered.set(url, data);
+          return data;
+        },
+        (error) => {
+          asking.delete(url);
+          throw error;
+        }
+      );
+    asking.set(url, answer);
+  }
+  return answer;
+}
+
+/**
+ * What the server answered for `url`. Until a new url's answer arrives, the
+ * last one stays on screen, so the page never empties between days; `current`
+ * says whether what is shown is the answer for `url`.
+ */
+function useJson<T>(url: string | null): {
+  data?: T;
+  failed?: boolean;
+  current: boolean;
+} {
+  const [answer, setAnswer] = useState<{
+    url: string;
+    data?: T;
+    failed?: boolean;
+  }>();
+  useEffect(() => {
+    if (!url) return;
+    let current = true;
+    load(url).then(
+      (data) => current && setAnswer({ url, data: data as T }),
+      () => current && setAnswer({ url, failed: true })
+    );
+    return () => {
+      current = false;
+    };
+  }, [url]);
+  if (url && answered.has(url)) {
+    return { data: answered.get(url) as T, current: true };
+  }
+  if (answer?.url === url) return { ...answer, current: true };
+  return { data: answer?.data, current: false };
+}
+
+/**
+ * The page: one day's briefing, the latest when the address names no day. The
+ * query says which topic and story are on screen. Its `lang` only mirrors the
+ * reader's language, so a link made in another language is sent to theirs.
+ */
+export function App() {
+  const { locale, t } = useLocale();
+  const n = t.news;
+  const [asked, setAsked] = useState(() => readAddress(window.location));
+  useEffect(() => {
+    const back = () => setAsked(readAddress(window.location));
+    window.addEventListener('popstate', back);
+    return () => window.removeEventListener('popstate', back);
+  }, []);
+
+  const days = useJson<string[]>('/api/days');
+  const day = asked.day ?? days.data?.[0];
+  const at = day && days.data ? days.data.indexOf(day) : -1;
+  const topic = isTopic(asked.topic) ? asked.topic : undefined;
+  const missing = (asked.day !== undefined && at < 0) || !topic;
+  const briefing = useJson<Day>(
+    days.data && day && !missing ? `/api/days/${day}?lang=${locale}` : null
+  );
+
+  /** Shows a day, topic and story, and puts them in the address. */
+  const go = (to: string, view: View, how: 'push' | 'replace') => {
+    window.history[`${how}State`](null, '', newsAddress(to, view));
+    setAsked(readAddress(window.location));
+  };
+  /** Another day opens from the top, unless it opens at a story. */
+  const open = (to: string, view: View) => {
+    go(to, view, 'push');
+    if (!view.story) window.scrollTo(0, 0);
+  };
+
+  useEffect(() => {
+    if (asked.day && topic && asked.lang !== undefined && asked.lang !== locale) {
+      go(asked.day, { topic, story: asked.story, lang: locale }, 'replace');
+    }
+  });
+
+  // Notes on single stories; each sits under its story.
+  const thoughts = briefing.data?.thoughts ?? [];
+  const older = days.data?.[at + 1];
+  const newer = days.data?.[at - 1];
+
+  // Once a day is on screen, the days either side load in the background, so
+  // stepping to them shows them at once.
+  useEffect(() => {
+    if (!briefing.current) return;
+    for (const near of [older, newer]) {
+      if (near) load(`/api/days/${near}?lang=${locale}`).catch(() => {});
+    }
+  }, [briefing.current, older, newer, locale]);
+
+  return (
+    <>
+      <SiteNav />
+      <main>
+        <section className="news">
+          {days.failed || briefing.failed ? (
+            <EmptyState>{n.error}</EmptyState>
+          ) : !days.data ? null : !day ? (
+            <EmptyState>{n.none}</EmptyState>
+          ) : missing || !topic ? (
+            <EmptyState>{n.missing}</EmptyState>
+          ) : (
+            <>
+              <DayNav
+                day={day}
+                days={days.data}
+                view={{ topic, lang: locale }}
+                locale={locale}
+                today={n.today}
+                open={open}
+              />
+              {briefing.data && (
+                <Topics
+                  topic={topic}
+                  story={briefing.current ? asked.story : undefined}
+                  show={(to, story) =>
+                    go(day, { topic: to, story, lang: locale }, 'replace')
+                  }
+                  topics={TOPICS.map((id: Topic) => ({
+                    id,
+                    label: n.topics[id],
+                    stories: (
+                      <Stories
+                        {...briefing.data!.topics[id]}
+                        topic={id}
+                        day={day}
+                        latest={day === days.data?.[0]}
+                        thoughts={thoughts}
+                        locale={locale}
+                        labels={n}
+                        open={open}
+                      />
+                    ),
+                  }))}
+                />
+              )}
+            </>
+          )}
+        </section>
+      </main>
+      <SiteFoot />
+    </>
+  );
+}
