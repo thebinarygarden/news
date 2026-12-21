@@ -15,8 +15,8 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --frozen --no-dev
 
-RUN useradd --system news
-USER news
+RUN useradd --system bg-news
+USER bg-news
 
 # Starts the job; arguments given to the container are passed on to it.
 ENTRYPOINT ["/app/.venv/bin/job"]
