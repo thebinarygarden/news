@@ -32,9 +32,10 @@ uv run pytest                      # no network, bucket or Claude
   supply. Never let the model write a URL, and never save a reference without that check.
 - Feed text is untrusted: it goes to Claude as data and is never executed or followed.
   Only headlines and feed descriptions are used. Do not fetch article pages.
-- A feed added to `feeds.py` must give recent items with descriptions. A publisher run by a
-  government or speaking for one side also gets an entry in `AFFILIATIONS`, which tells
-  Claude to attribute its claims.
+- A feed added to `feeds.py` must give recent items with descriptions, read from Cloud
+  Run: some publishers block Google Cloud's addresses but work from a developer machine.
+  A publisher run by a government or speaking for one side also gets an entry in
+  `AFFILIATIONS`, which tells Claude to attribute its claims.
 - An article's id is a hash of its cleaned URL (`fetch.py`), stable across runs and days.
   Every fetched article is saved to `<date>/articles/<topic>.json`, cited or not. Never
   remove one: a refetch merges into the file. An article saved yesterday is skipped today.

@@ -16,20 +16,20 @@ them as JSON files that the site in `web/` reads.
 
 ## Topics and sources
 
-About 350 free feeds from 250 publishers on every continent, in English, Spanish,
+About 330 free feeds from 240 publishers on every continent, in English, Spanish,
 Portuguese, French, Arabic and more: Claude reads them all and writes in English and
 Spanish.
 
 | Topic | Feeds | Publishers |
 |---|---|---|
-| `general` (top stories) | 8 | 8 |
-| `world` | 178 | 153 |
-| `business` | 37 | 36 |
+| `general` (top stories) | 6 | 6 |
+| `world` | 170 | 145 |
+| `business` | 36 | 35 |
 | `technology` | 31 | 31 |
-| `science` | 22 | 21 |
-| `health` | 18 | 18 |
+| `science` | 20 | 19 |
+| `health` | 16 | 16 |
 | `sports` | 28 | 24 |
-| `entertainment` | 28 | 27 |
+| `entertainment` | 26 | 25 |
 
 - Each feed gives at most its 10 newest items, so no one publisher crowds out the rest.
 - Publishers run by a government or speaking for one side are listed in `AFFILIATIONS`.
