@@ -9,8 +9,8 @@ A run has four steps, and `files.py` describes what they write:
    once, with every topic it belongs to, all its articles from any topic, the
    earlier story it continues (`threads.py`) and whether it is a top story.
 3. Write each planned story, one call each, in English and Spanish at once.
-4. Observe: in the same conversation as the plan, an observation for each
-   topic and notes on single stories.
+4. Observe: from the written stories and their articles, an observation for
+   each topic and notes on single stories.
 
 A file already saved for today is loaded instead of being made again, so a
 second run in a day costs nothing. A file that records an error is the
@@ -35,7 +35,6 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 from job import claude, store
-from job.claude import Messages
 from job.fetch import Article, fetch_topic
 from job.files import Day, Stories, Story
 from job.observe import observe
@@ -121,9 +120,8 @@ def write_all(
     return stories
 
 
-def todays_news(today: date, local: bool, replay: bool) -> tuple[News, Messages | None, int]:
-    """Today's stories, loaded if saved and made if not; the conversation that
-    planned them (None when they were loaded or failed); and how many articles
+def todays_news(today: date, local: bool, replay: bool) -> tuple[News, int]:
+    """Today's stories, loaded if saved and made if not, and how many articles
     the plan read."""
     day = today.isoformat()
     read = partial(store.read, local=local)
@@ -136,9 +134,9 @@ def todays_news(today: date, local: bool, replay: bool) -> tuple[News, Messages 
         }
         if len(saved) == len(LANGUAGES) and all(s.reason != "error" for s in saved.values()):
             print("[news] stories: already saved, not made again")
-            return saved, None, 0
+            return saved, 0
 
-    stories, reason, conversation, by_id = None, None, None, {}
+    stories, reason, by_id = None, None, {}
     try:
         with ThreadPoolExecutor(max_workers=len(TOPICS)) as pool:
             collected = list(
@@ -149,13 +147,13 @@ def todays_news(today: date, local: bool, replay: bool) -> tuple[News, Messages 
             reason = "no_articles"
         else:
             articles = dict(zip(TOPICS, collected, strict=True))
-            planned, conversation = plan(articles, open_threads(today, read))
+            planned = plan(articles, open_threads(today, read))
             stories = write_all(day, planned, by_id, read)
             if not stories["en"]:
                 reason = "no_stories"
     except Exception as error:
         print(f"[news] stories: failed: {error!r}")
-        reason, conversation = "error", None
+        reason = "error"
     news: News = {}
     for language, file in files.items():
         if reason:
@@ -170,11 +168,11 @@ def todays_news(today: date, local: bool, replay: bool) -> tuple[News, Messages 
         f"{sum(len(story.topics) > 1 for story in english)} in several topics"
     )
     print(f"[news] stories: {news['en'].status} ({reason or counts})")
-    return news, conversation, len(by_id)
+    return news, len(by_id)
 
 
 def todays_observations(
-    today: date, news: News, conversation: Messages | None, local: bool, replay: bool
+    today: date, news: News, local: bool, replay: bool
 ) -> tuple[bool, dict[Language, Day]]:
     """Writes the day's observations, once, after its stories are saved.
 
@@ -195,7 +193,7 @@ def todays_observations(
                 language: Day.model_validate_json(text) for language, text in found.items()
             }
     try:
-        days = observe(day, news["en"].stories, read, conversation)
+        days = observe(day, news["en"].stories, read)
     except Exception as error:  # the stories are saved; only the observations are retried
         print(f"[news] day: failed: {error!r}")
         days = {language: Day(status="skipped", reason="error") for language in LANGUAGES}
@@ -271,8 +269,8 @@ def run(args: list[str]) -> None:
     started = time.monotonic()
     # The briefing is dated by the morning it is sent, in the schedule's timezone.
     today = replay or datetime.now(ZoneInfo("America/New_York")).date()
-    news, conversation, articles = todays_news(today, local, replay is not None)
-    observed, days = todays_observations(today, news, conversation, local, replay is not None)
+    news, articles = todays_news(today, local, replay is not None)
+    observed, days = todays_observations(today, news, local, replay is not None)
     print(f"[news] done: {len(news['en'].stories)} stories")
     if local:
         record(today.isoformat(), news, days, articles, time.monotonic() - started)

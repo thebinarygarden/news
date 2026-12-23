@@ -104,10 +104,12 @@ most important development instead. Every rise, fall, cause or contrast it state
 stories.
 - Notes on single stories, only where one adds what the summary does not: what is new in a \
 story with a history; background, such as what an institution does or how this compares with \
-the past; publishers giving different figures; or a coming vote, ruling or deadline. Most \
-stories need none.
+the past; publishers giving different figures; or a coming vote, ruling or deadline. A note \
+never repeats what its story's summary says, and most stories need none.
 - Both are plain, calm and exact, one to three sentences, and never a restated summary. They \
-hold no speculation, opinion, advice or prediction: readers come for what happened."""
+hold no speculation, opinion, advice or prediction: readers come for what happened.
+- Their text names stories in words, never by number: readers do not see the numbers, which \
+are only for a note's `story`."""
 
 
 def plan_request(articles: str, earlier: str) -> str:

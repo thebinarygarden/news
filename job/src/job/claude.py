@@ -45,13 +45,15 @@ def _client() -> anthropic.Anthropic:
 client = _client()
 
 # claude-opus-5-5's price per token, in US dollars, to report what a run cost.
-PRICE = {"input": 4e-6, "output": 20e-6}
+PRICE = {"input": 4e-6, "cache_write": 5e-6, "cache_read": 0.2e-6, "output": 20e-6}
 
 
 @dataclass
 class Usage:
     label: str
     input: int
+    cache_write: int
+    cache_read: int
     output: int
 
     @property
@@ -63,16 +65,8 @@ class Usage:
 spent: list[Usage] = []
 
 
-# A conversation as the API takes it: alternating user and assistant messages.
-Messages = list[dict]
-
-
-def ask[Answer: BaseModel](request: str | Messages, answer: type[Answer], label: str) -> Answer:
-    """One Claude call that must come back in the shape of `answer`.
-
-    `request` is one user message, or a whole conversation ending in one.
-    """
-    messages = [{"role": "user", "content": request}] if isinstance(request, str) else request
+def ask[Answer: BaseModel](request: str, answer: type[Answer], label: str) -> Answer:
+    """One Claude call that must come back in the shape of `answer`."""
     # Streamed, because a call this long is refused unless it streams. The planning
     # call's answer lists every story with its articles after Claude's own
     # thinking, which shares the same output budget.
@@ -85,8 +79,10 @@ def ask[Answer: BaseModel](request: str | Messages, answer: type[Answer], label:
         fallbacks="default",
         output_config={"effort": "medium"},
         output_format=answer,
-        system=SYSTEM_PROMPT,
-        messages=messages,
+        # The system prompt is cached, so the story calls after the first read it
+        # at a twentieth of the price.
+        system=[{"type": "text", "text": SYSTEM_PROMPT, "cache_control": {"type": "ephemeral"}}],
+        messages=[{"role": "user", "content": request}],
     ) as stream:
         try:
             response = stream.get_final_message()
@@ -98,6 +94,17 @@ def ask[Answer: BaseModel](request: str | Messages, answer: type[Answer], label:
     if response.parsed_output is None:
         raise RuntimeError(f"no parsable answer (stop reason: {response.stop_reason})")
     usage = response.usage
-    spent.append(Usage(label, usage.input_tokens, usage.output_tokens))
-    print(f"[news] {label}: {usage.input_tokens} input, {usage.output_tokens} output tokens")
+    spent.append(
+        Usage(
+            label,
+            usage.input_tokens,
+            usage.cache_creation_input_tokens or 0,
+            usage.cache_read_input_tokens or 0,
+            usage.output_tokens,
+        )
+    )
+    print(
+        f"[news] {label}: {usage.input_tokens} input, "
+        f"{usage.cache_read_input_tokens or 0} cached, {usage.output_tokens} output tokens"
+    )
     return response.parsed_output

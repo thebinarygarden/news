@@ -13,8 +13,8 @@ them as JSON files that the site in `web/` reads.
    it, the earlier story it continues, and whether it is one of the day's top stories.
 3. **Write.** Each story is written in its own call, in English and Spanish, from its own
    articles and its past.
-4. **Observe.** In the same conversation as the plan, Claude writes an observation for
-   each topic, plus a few notes on single stories.
+4. **Observe.** From the written stories and their articles, Claude writes an
+   observation for each topic, plus a few notes on single stories.
 
 ## Topics and sources
 

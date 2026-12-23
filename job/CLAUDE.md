@@ -23,8 +23,8 @@ uv run pytest                      # no network, bucket or Claude
 - A rule the job depends on gets a test in `tests/`. Tests fake the feeds, the bucket and
   Claude; they never reach any of them.
 - A run is four steps: collect every topic's articles, plan the day's stories in one call
-  that reads them all, write each story in its own call, then observe in the planning
-  conversation. `__init__.py` runs them; read its docstring first.
+  that reads them all, write each story in its own call, then observe the written stories
+  with their articles. `__init__.py` runs them; read its docstring first.
 - `files.py` holds the shape of every file written. Those shapes, the paths and the topic
   ids (`topics.py`) are a contract with `../web/shared/files.ts`: change both in one
   commit.
@@ -63,8 +63,7 @@ uv run pytest                      # no network, bucket or Claude
   `--local` does not.
 - `--day` reads the day's saved articles, never the feeds. A day builds on the day
   before, so remake several days oldest first.
-- A `--local` run saves its counts and cost to `out/<date>/run.json`. The `/judge` skill
-  reviews such a day at face value.
+- A `--local` run saves its counts and cost to `out/<date>/run.json`. 
 - `prompts.py`: the system prompt holds what the material is and the rules for any task;
   editorial choices go in the task prompts. The observe task and its answer say
   "observations" and "notes": asking for "thoughts" is declined by the safety classifier.

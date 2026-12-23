@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, create_model
 
-from job.claude import Messages, ask
+from job.claude import ask
 from job.fetch import Article
 from job.prompts import plan_request
 from job.threads import Earlier
@@ -61,14 +61,8 @@ def _shortened(description: str) -> str:
     return description[:PLAN_DESCRIPTION].rsplit(" ", 1)[0] + "…"
 
 
-def plan(
-    articles: dict[Topic, list[Article]], earlier: list[Earlier]
-) -> tuple[list[Planned], Messages]:
-    """One Claude call: every topic's articles in, the day's stories out.
-
-    Also returns the conversation, so the day's observations can be asked for
-    in the same one, with every article still in view.
-    """
+def plan(articles: dict[Topic, list[Article]], earlier: list[Earlier]) -> list[Planned]:
+    """One Claude call: every topic's articles in, the day's stories out."""
     topics_of: dict[str, list[Topic]] = {}
     by_id: dict[str, Article] = {}
     for topic, found in articles.items():
@@ -89,11 +83,7 @@ def plan(
         ),
     )
     answer = ask(request, _answer(earlier), label="plan")
-    messages = [
-        {"role": "user", "content": request},
-        {"role": "assistant", "content": answer.model_dump_json()},
-    ]
-    return check_plan(answer.stories, numbered, earlier), messages
+    return check_plan(answer.stories, numbered, earlier)
 
 
 def check_plan(drafted: list, numbered: dict[int, str], earlier: list[Earlier]) -> list[Planned]:

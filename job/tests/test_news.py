@@ -162,10 +162,8 @@ def run(monkeypatch):
             return list(self.articles)
 
         def go(self, today=TODAY, replay=False):
-            news, conversation, _ = job.todays_news(today, local=False, replay=replay)
-            observed, _ = job.todays_observations(
-                today, news, conversation, local=False, replay=replay
-            )
+            news, _ = job.todays_news(today, local=False, replay=replay)
+            observed, _ = job.todays_observations(today, news, local=False, replay=replay)
             return news, observed
 
     state = Run()
@@ -177,7 +175,7 @@ def run(monkeypatch):
             raise RuntimeError("Claude is down")
         first = next(found[0] for found in articles.values() if found)
         planned = state.planned or [Planned("l", ["world"], True, [first.id], None)]
-        return planned, [{"role": "user", "content": "plan"}]
+        return planned
 
     def write_story(planned, articles, read, label):
         state.written.append(planned.label)
@@ -186,8 +184,8 @@ def run(monkeypatch):
         text = Text(headline=planned.label, summary="s")
         return Written(en=text, es=text)
 
-    def observe(day, made, read, conversation):
-        state.observed.append(conversation)
+    def observe(day, made, read):
+        state.observed.append(day)
         if "observe" in state.failing:
             raise RuntimeError("Claude is down")
         written = Day(
@@ -210,10 +208,10 @@ def saved(run, language="en", day="2026-12-20") -> Stories:
     return Stories.model_validate_json(run.files[f"{day}/{language}/stories.json"])
 
 
-def test_a_run_writes_one_file_of_stories_per_language_and_observes_in_the_plans_conversation(run):
+def test_a_run_writes_one_file_of_stories_per_language_and_observes_them(run):
     run.go()
     assert all(saved(run, language).stories for language in LANGUAGES)
-    assert run.observed == [[{"role": "user", "content": "plan"}]]
+    assert run.observed == ["2026-12-20"]
     assert Day.model_validate_json(run.files["2026-12-20/es/day.json"]).observations == {
         "world": "w"
     }
@@ -266,7 +264,7 @@ def test_failed_stories_are_made_again_and_observations_wait_for_them(run):
     assert news["en"].status == "published" and observed and run.plans == 2
 
 
-def test_failed_observations_are_made_again_without_the_conversation(run):
+def test_failed_observations_are_made_again_without_planning_again(run):
     run.failing = {"observe"}
     _, observed = run.go()
     assert not observed
@@ -274,8 +272,8 @@ def test_failed_observations_are_made_again_without_the_conversation(run):
 
     run.failing = set()
     _, observed = run.go()
-    # The stories were saved, so they are not planned again; observing works without the plan.
-    assert observed and run.plans == 1 and run.observed[-1] is None
+    # The stories were saved, so they are not planned again.
+    assert observed and run.plans == 1
 
 
 def test_an_article_reported_yesterday_is_skipped_today(run):
@@ -339,14 +337,12 @@ def test_plan_shows_each_article_once_with_every_topic_it_came_from(monkeypatch)
         )
 
     monkeypatch.setattr(plan_module, "ask", ask)
-    planned, conversation = plan_module.plan({"world": [a], "business": [a, b]}, [])
+    planned = plan_module.plan({"world": [a], "business": [a, b]}, [])
     request = asked[0]
     # Each article is listed once, by number, with every topic it came from, and a
     # number Claude cites becomes that article's id.
     assert "1 | world, business |" in request and "2 | business |" in request
     assert a.id not in request and planned[0].article_ids == [b.id]
-    assert conversation[0]["content"] == request
-    assert conversation[1]["role"] == "assistant"
 
 
 # ------------------------------------------------------------ observations
@@ -369,12 +365,12 @@ def test_observations_naming_a_topic_without_stories_or_no_real_story_are_droppe
         )
 
     monkeypatch.setattr(observe_module, "ask", ask)
-    days = observe_module.observe("2026-12-20", made, {}.get, None)
+    days = observe_module.observe("2026-12-20", made, {}.get)
     assert days["en"].observations == {"world": "e"}
     assert days["es"].notes == [Note(text="s", story=1)]
 
 
-def test_observations_follow_the_plan_in_its_conversation(monkeypatch):
+def test_observations_see_each_story_with_its_own_articles(monkeypatch):
     asked = []
 
     def ask(request, answer, label):
@@ -382,9 +378,11 @@ def test_observations_follow_the_plan_in_its_conversation(monkeypatch):
         return answer.model_validate({"observations": [], "notes": []})
 
     monkeypatch.setattr(observe_module, "ask", ask)
-    messages = [{"role": "user", "content": "p"}, {"role": "assistant", "content": "{}"}]
-    observe_module.observe("2026-12-20", [story("one", [], "2026-12-20/1")], {}.get, messages)
-    assert asked[0][:2] == messages and asked[0][2]["role"] == "user"
+    cited = {"id": "a1", "publisher": "P", "title": "Cited", "description": "d"}
+    other = {"id": "a2", "publisher": "Q", "title": "Uncited", "description": "d"}
+    files = {"2026-12-20/articles/world.json": json.dumps([cited, other])}
+    observe_module.observe("2026-12-20", [story("one", ["a1"], "2026-12-20/1")], files.get)
+    assert "P | Cited | d" in asked[0] and "Uncited" not in asked[0]
 
 
 # ------------------------------------------------------------ feeds
