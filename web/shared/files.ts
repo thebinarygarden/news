@@ -9,7 +9,6 @@ export const isLocale = (value: unknown): value is Locale =>
   locales.includes(value as Locale);
 
 export const TOPICS = [
-  'general',
   'world',
   'business',
   'technology',
@@ -26,32 +25,34 @@ export const isTopic = (value: unknown): value is Topic =>
 export interface Story {
   headline: string;
   summary: string;
+  /** every topic it belongs to; it is shown in each */
+  topics: Topic[];
+  /** one of the day's most important stories, whatever its topic */
+  top: boolean;
   article_ids: string[];
-  /** the first story of the thread this one belongs to: `<date>/<topic>/<number>` */
+  /** the first story of the thread this one belongs to: `<date>/<number>` */
   thread: string;
   /** the story this one continues, on an earlier day */
   previous: string | null;
 }
 
-export interface Briefing {
+/** `<date>/<language>/stories.json`: the day's stories, each once. */
+export interface StoriesFile {
   status: 'published' | 'skipped';
   stories: Story[];
 }
 
-export interface Thought {
+export interface Note {
   text: string;
-  /**
-   * the story it is about, `<topic>/<number>`. Days written before topic
-   * thoughts also hold thoughts on several stories, or on none for the day.
-   */
-  stories: string[];
+  /** the number of the story it is about, in the same day's stories */
+  story: number;
 }
 
-/** `<date>/<language>/day.json`: written once every topic of the day is saved. */
+/** `<date>/<language>/day.json`: written once the day's stories are saved. */
 export interface DayFile {
-  thoughts: Thought[];
-  /** one for each topic with stories; missing on days written before them */
-  topic_thoughts?: Partial<Record<Topic, string>>;
+  /** one for each topic with stories */
+  observations: Partial<Record<Topic, string>>;
+  notes: Note[];
 }
 
 export interface Article {
@@ -64,24 +65,25 @@ export interface Article {
 /** An earlier story in a thread. */
 export interface Earlier {
   date: string;
-  topic: string;
   number: string;
+  /** the topic a link to it opens: its first */
+  topic: Topic;
   headline: string;
 }
 
-/** A topic's stories for the day, with their articles and earlier days. */
-export interface TopicDay {
-  stories: Story[];
-  articles: Article[];
-  /** one list per story, newest first */
-  histories: Earlier[][];
-  /** what the topic's day adds up to; null when none was written */
-  thought: string | null;
+/** A story as the page gets it. */
+export interface DayStory extends Story {
+  /** its place in the day's file, which names it: `?story=` */
+  number: number;
+  /** the earlier stories of its thread, newest first */
+  history: Earlier[];
 }
 
 /** Everything the page shows for one day in one language. */
 export interface Day {
-  /** notes on single stories */
-  thoughts: Thought[];
-  topics: Record<Topic, TopicDay>;
+  stories: DayStory[];
+  /** the articles the stories cite */
+  articles: Article[];
+  observations: Partial<Record<Topic, string>>;
+  notes: Note[];
 }

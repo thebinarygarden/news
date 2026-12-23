@@ -15,6 +15,7 @@ export function DayNav({
   view,
   locale,
   today,
+  loading,
   open,
 }: {
   day: string;
@@ -23,6 +24,8 @@ export function DayNav({
   locale: Locale;
   /** the label of the button back to the latest day */
   today: string;
+  /** the day on screen is still loading */
+  loading: boolean;
   open: (day: string, view: View) => void;
 }) {
   const at = days.indexOf(day);
@@ -30,7 +33,7 @@ export function DayNav({
   const newer = days[at - 1];
   const latest = days[0];
   return (
-    <nav className="news-days">
+    <nav className="news-days" data-loading={loading || undefined}>
       {older && (
         <DayLink day={older} view={view} open={open}>
           <IconArrow orientation="left" size={14} />

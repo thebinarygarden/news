@@ -1,79 +1,67 @@
 import {
   TOPICS,
   type Article,
-  type Briefing,
   type Day,
   type DayFile,
   type Earlier,
   type Locale,
-  type Topic,
-  type TopicDay,
+  type StoriesFile,
 } from '../shared/files.ts';
 
 /** Reads one of the job's files; null when it was not written. */
 export type Read = <T>(path: string) => Promise<T | null>;
 
-const getBriefing = (read: Read, date: string, locale: Locale, topic: string) =>
-  read<Briefing>(`${date}/${locale}/${topic}.json`);
+const getStories = (read: Read, date: string, locale: Locale) =>
+  read<StoriesFile>(`${date}/${locale}/stories.json`);
 
 /** The stories before one in its thread, newest first, from its `previous`. */
 async function getHistory(read: Read, previous: string | null, locale: Locale) {
   const earlier: Earlier[] = [];
   let name = previous;
   while (name) {
-    const [date = '', topic = '', number = ''] = name.split('/');
-    const story = (await getBriefing(read, date, locale, topic))?.stories[
+    const [date = '', number = ''] = name.split('/');
+    const story = (await getStories(read, date, locale))?.stories[
       Number(number) - 1
     ];
-    if (!story) break;
-    earlier.push({ date, topic, number, headline: story.headline });
+    if (!story?.topics[0]) break;
+    earlier.push({ date, number, topic: story.topics[0], headline: story.headline });
     name = story.previous;
   }
   return earlier;
 }
 
-async function loadTopic(
+/** One day in one language: its stories, their articles and pasts, and its observations. */
+export async function loadDay(
   read: Read,
   day: string,
-  locale: Locale,
-  topic: Topic,
-  thought: string | null
-): Promise<TopicDay> {
-  const [briefing, collected] = await Promise.all([
-    getBriefing(read, day, locale, topic),
-    // every article collected for the topic that day, cited or not
-    read<Article[]>(`${day}/articles/${topic}.json`),
+  locale: Locale
+): Promise<Day> {
+  const [file, notes, collected] = await Promise.all([
+    getStories(read, day, locale),
+    // none when they were not written
+    read<DayFile>(`${day}/${locale}/day.json`),
+    // every article collected that day, cited or not, from every topic's file
+    Promise.all(TOPICS.map((topic) => read<Article[]>(`${day}/articles/${topic}.json`))),
   ]);
-  const stories = briefing?.stories ?? [];
+  const stories = file?.stories ?? [];
   const histories = await Promise.all(
     stories.map((story) => getHistory(read, story.previous, locale))
   );
   // The page needs only the articles a story cites, and only what it shows of
   // them: a day collects far more than its stories use.
   const cited = new Set(stories.flatMap((story) => story.article_ids));
-  const articles = (collected ?? [])
-    .filter((article) => cited.has(article.id))
-    .map(({ id, title, url, publisher }) => ({ id, title, url, publisher }));
-  return { stories, articles, histories, thought };
-}
-
-/** One day in one language: its thoughts, and every topic's stories. */
-export async function loadDay(
-  read: Read,
-  day: string,
-  locale: Locale
-): Promise<Day> {
-  // none when they were not written
-  const file = await read<DayFile>(`${day}/${locale}/day.json`);
-  const topics = await Promise.all(
-    TOPICS.map((topic) =>
-      loadTopic(read, day, locale, topic, file?.topic_thoughts?.[topic] ?? null)
-    )
-  );
+  const articles = new Map<string, Article>();
+  for (const { id, title, url, publisher } of collected.flatMap((rows) => rows ?? [])) {
+    if (cited.has(id)) articles.set(id, { id, title, url, publisher });
+  }
   return {
-    thoughts: file?.thoughts ?? [],
-    topics: Object.fromEntries(
-      TOPICS.map((topic, i) => [topic, topics[i]])
-    ) as Record<Topic, TopicDay>,
+    stories: stories.map((story, i) => ({
+      ...story,
+      number: i + 1,
+      history: histories[i] ?? [],
+    })),
+    articles: [...articles.values()],
+    observations: notes?.observations ?? {},
+    notes: notes?.notes ?? [],
   };
 }

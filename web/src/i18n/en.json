@@ -13,7 +13,6 @@
   "source": "source",
   "news": {
     "topics": {
-      "general": "top stories",
       "world": "world",
       "business": "business",
       "technology": "technology",
@@ -22,9 +21,12 @@
       "sports": "sports",
       "entertainment": "entertainment"
     },
+    "sources": "sources",
+    "top": "top story",
     "today": "today",
     "note": "note",
     "skipped": "nothing to report here today.",
+    "loading": "loading…",
     "none": "no news yet.",
     "missing": "there's no news for that day.",
     "error": "couldn't load the news."

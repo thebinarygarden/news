@@ -10,33 +10,47 @@ import pytest
 
 import job
 from job import fetch
+from job.claude import Conversation
 from job.feeds import AFFILIATIONS, FEEDS
 from job.fetch import Article
-from job.files import Briefing, Day, Story, Thought
-from job.reflect import material
-from job.summarize import _answer, check_stories
+from job.files import Day, Note, Stories, Story
+from job.observe import Observations
+from job.plan import Planned, _answer, check_plan
 from job.threads import Earlier, history, open_threads
 from job.topics import LANGUAGES, TOPICS
+from job.write import Text, Written
 
 TODAY = date(2026, 12, 20)
-# The module, not the `reflect` function the `job` package exports under its name.
-reflect_module = importlib.import_module("job.reflect")
+# The modules, not the functions the `job` package exports under their names.
+plan_module = importlib.import_module("job.plan")
+observe_module = importlib.import_module("job.observe")
 
 
-def story(headline: str, articles: list[str], thread: str, previous: str | None = None) -> Story:
+def story(
+    headline: str,
+    articles: list[str],
+    thread: str,
+    previous: str | None = None,
+    topics: tuple = ("world",),
+) -> Story:
     return Story(
-        headline=headline, summary="...", article_ids=articles, thread=thread, previous=previous
+        headline=headline,
+        summary="...",
+        topics=list(topics),
+        article_ids=articles,
+        thread=thread,
+        previous=previous,
     )
 
 
-def briefing(*stories: Story) -> str:
-    return Briefing(status="published", stories=list(stories)).model_dump_json()
+def stories(*made: Story) -> str:
+    return Stories(status="published", stories=list(made)).model_dump_json()
 
 
-def article(url: str) -> Article:
+def article(url: str, description: str = "") -> Article:
     return Article(
         title=url,
-        description="",
+        description=description,
         url=url,
         publisher="p",
         published=datetime(2026, 12, 19, tzinfo=UTC),
@@ -44,32 +58,36 @@ def article(url: str) -> Article:
 
 
 def earlier(name: str, thread: str | None = None) -> Earlier:
-    return Earlier(name=name, thread=thread or name, previous=None, headline="h", summary="s")
+    return Earlier(
+        name=name, thread=thread or name, previous=None, topics=["world"], headline="h", summary="s"
+    )
 
 
-def drafts(earlier_stories: list[Earlier], *stories: dict) -> list:
+def drafts(earlier_stories: list[Earlier], *planned: dict) -> list:
     answer = _answer(earlier_stories)
-    text = {"headline": "h", "summary": "s"}
-    return answer(stories=[{"en": text, "es": text, **given} for given in stories]).stories
+    base = {"label": "l", "topics": ["world"], "top": False}
+    return answer(
+        stories=[{**base, **given} for given in planned], observations=[], notes=[]
+    ).stories
 
 
 # ---------------------------------------------------------------- threads
 
 
-def test_open_threads_gives_the_latest_story_of_each_thread_from_the_last_week():
+def test_open_threads_gives_the_latest_story_of_each_thread_in_any_topic_from_the_last_week():
     files = {
-        "2026-12-12/en/world.json": briefing(story("too old", ["a"], "2026-12-12/world/1")),
-        "2026-12-17/en/world.json": briefing(story("first", ["b"], "2026-12-17/world/1")),
+        "2026-12-12/en/stories.json": stories(story("too old", ["a"], "2026-12-12/1")),
+        "2026-12-17/en/stories.json": stories(story("first", ["b"], "2026-12-17/1")),
         # 2026-12-18 is missing: the job did not run that day.
-        "2026-12-19/en/world.json": briefing(
-            story("other", ["c"], "2026-12-19/world/1"),
-            story("second", ["d"], "2026-12-17/world/1", previous="2026-12-17/world/1"),
+        "2026-12-19/en/stories.json": stories(
+            story("other", ["c"], "2026-12-19/1", topics=("health",)),
+            story("second", ["d"], "2026-12-17/1", previous="2026-12-17/1"),
         ),
     }
-    found = open_threads(TODAY, "world", files.get)
-    assert [(s.name, s.thread) for s in found] == [
-        ("2026-12-19/world/1", "2026-12-19/world/1"),
-        ("2026-12-19/world/2", "2026-12-17/world/1"),
+    found = open_threads(TODAY, files.get)
+    assert [(s.name, s.thread, s.topics) for s in found] == [
+        ("2026-12-19/1", "2026-12-19/1", ["health"]),
+        ("2026-12-19/2", "2026-12-17/1", ["world"]),
     ]
 
 
@@ -77,96 +95,58 @@ def test_history_follows_a_thread_back_past_a_week_oldest_first():
     files = {}
     previous = None
     for day in range(1, 11):
-        name = f"2026-12-{day:02d}/world/1"
-        files[f"2026-12-{day:02d}/en/world.json"] = briefing(
-            story(f"day {day}", ["a"], "2026-12-01/world/1", previous)
+        files[f"2026-12-{day:02d}/en/stories.json"] = stories(
+            story(f"day {day}", ["a"], "2026-12-01/1", previous)
         )
-        previous = name
-    chain = history("2026-12-10/world/1", files.get)
+        previous = f"2026-12-{day:02d}/1"
+    chain = history("2026-12-10/1", files.get)
     assert [s.headline for s in chain] == [f"day {day}" for day in range(1, 11)]
 
 
 def test_history_starts_after_a_gap_when_an_earlier_file_is_gone():
     files = {
-        "2026-12-19/en/world.json": briefing(
-            story("kept", ["a"], "2026-12-18/world/1", previous="2026-12-18/world/1")
+        "2026-12-19/en/stories.json": stories(
+            story("kept", ["a"], "2026-12-18/1", previous="2026-12-18/1")
         )
     }
-    assert [s.headline for s in history("2026-12-19/world/1", files.get)] == ["kept"]
+    assert [s.headline for s in history("2026-12-19/1", files.get)] == ["kept"]
 
 
-# ------------------------------------------------- checks after Claude answers
+# ------------------------------------------------- checks after Claude plans
 
 
-def test_unknown_and_repeated_article_ids_are_dropped_and_stories_renumbered():
+def test_unknown_and_repeated_ids_and_topics_are_dropped():
     a, b = article("https://x/a"), article("https://x/b")
-    made = check_stories(
+    planned = check_plan(
         drafts(
             [],
             {"article_ids": ["invented"]},
-            {"article_ids": [a.id, "invented", a.id, b.id]},
+            {
+                "article_ids": [a.id, "invented", a.id, b.id],
+                "topics": ["world", "business", "world"],
+            },
         ),
-        "2026-12-20",
-        "world",
-        [a, b],
+        {a.id, b.id},
         [],
     )
-    assert len(made["en"]) == 1
-    assert made["en"][0].article_ids == [a.id, b.id]
-    assert made["en"][0].thread == "2026-12-20/world/1"
-    assert made["en"][0].previous is None
+    assert len(planned) == 1
+    assert planned[0].article_ids == [a.id, b.id]
+    assert planned[0].topics == ["world", "business"]
 
 
-def test_a_continuing_story_joins_the_earlier_storys_thread():
-    a = article("https://x/a")
-    before = earlier("2026-12-19/world/2", thread="2026-12-17/world/1")
-    made = check_stories(
-        drafts([before], {"article_ids": [a.id], "continues": before.name}),
-        "2026-12-20",
-        "world",
-        [a],
-        [before],
-    )
-    assert made["en"][0].previous == "2026-12-19/world/2"
-    assert made["en"][0].thread == "2026-12-17/world/1"
-
-
-def test_only_one_story_can_continue_an_earlier_story():
-    a = article("https://x/a")
-    before = earlier("2026-12-19/world/1")
-    claim = {"article_ids": [a.id], "continues": before.name}
-    made = check_stories(drafts([before], claim, claim), "2026-12-20", "world", [a], [before])
-    assert [s.previous for s in made["en"]] == [before.name, None]
-    assert made["en"][1].thread == "2026-12-20/world/2"
-
-
-def test_every_language_gets_the_same_stories():
-    a = article("https://x/a")
-    before = earlier("2026-12-19/world/1")
-    made = check_stories(
-        drafts(
-            [before],
-            {"article_ids": [a.id], "continues": before.name},
-            {"article_ids": [a.id], "continues": None},
-        ),
-        "2026-12-20",
-        "world",
-        [a],
-        [before],
-    )
-
-    def links(stories):
-        return [(s.article_ids, s.thread, s.previous) for s in stories]
-
-    assert all(links(made[language]) == links(made["en"]) for language in LANGUAGES)
-
-
-def test_claude_cannot_name_an_earlier_story_that_was_not_offered():
+def test_claude_cannot_name_a_topic_or_earlier_story_that_does_not_exist():
     with pytest.raises(ValueError):
-        drafts(
-            [earlier("2026-12-19/world/1")],
-            {"article_ids": ["a"], "continues": "2026-12-19/world/9"},
-        )
+        drafts([], {"article_ids": ["a"], "topics": ["general"]})
+    with pytest.raises(ValueError):
+        drafts([earlier("2026-12-19/1")], {"article_ids": ["a"], "continues": "2026-12-19/9"})
+
+
+def test_a_story_may_continue_one_from_another_topic_once():
+    a = article("https://x/a")
+    before = Earlier("2026-12-19/2", "2026-12-17/1", None, ["business"], "h", "s")
+    claim = {"article_ids": [a.id], "continues": before.name}
+    planned = check_plan(drafts([before], claim, claim), {a.id}, [before])
+    assert [p.continues for p in planned] == [before, None]
 
 
 # ------------------------------------------------------------ a whole run
@@ -179,36 +159,43 @@ def run(monkeypatch):
     class Run:
         files: dict[str, str] = {}
         articles = [article("https://x/a")]
+        planned: list[Planned] | None = None  # None: one story citing the first article
+        plans = 0
+        written: list[str] = []
+        observed: list = []
+        failing: set[str] = set()  # steps that fail: "plan", "write", "observe"
 
         def fetch(self, topic):
             return list(self.articles)
 
-        failing: set[str] = set()
-        summarized: list[str] = []
-        given: dict[str, list[str]] = {}
-        reflected = 0
-
-        def go(self, topics=TOPICS, today=TODAY):
-            news = job.todays_news(today, list(topics), local=False)
-            return news, job.todays_thoughts(today, news, local=False)
+        def go(self, today=TODAY):
+            news, conversation = job.todays_news(today, local=False)
+            return news, job.todays_observations(today, news, conversation, local=False)
 
     state = Run()
-    state.files, state.failing, state.summarized, state.given = {}, set(), [], {}
+    state.files, state.written, state.observed, state.failing = {}, [], [], set()
 
-    def summarize(day, topic, articles, earlier_stories):
-        state.summarized.append(topic)
-        state.given[topic] = [article.url for article in articles]
-        if topic in state.failing:
+    def plan(articles, earlier_stories):
+        state.plans += 1
+        if "plan" in state.failing:
             raise RuntimeError("Claude is down")
-        name = f"{day}/{topic}/1"
-        return {language: [story("h", [articles[0].id], name)] for language in LANGUAGES}
+        first = next(found[0] for found in articles.values() if found)
+        planned = state.planned or [Planned("l", ["world"], True, [first.id], None)]
+        return planned, Conversation([{"role": "user", "content": "plan"}], Observations)
 
-    def reflect(day, briefings, read):
-        state.reflected += 1
+    def write_story(planned, articles, read, label):
+        state.written.append(planned.label)
+        if "write" in state.failing or planned.label == "broken":
+            raise RuntimeError("Claude is down")
+        text = Text(headline=planned.label, summary="s")
+        return Written(en=text, es=text)
+
+    def observe(day, made, read, conversation):
+        state.observed.append(conversation)
+        if "observe" in state.failing:
+            raise RuntimeError("Claude is down")
         written = Day(
-            status="published",
-            thoughts=[Thought(text="t", stories=["world/1"])],
-            topic_thoughts={"world": "w"},
+            status="published", observations={"world": "w"}, notes=[Note(text="n", story=1)]
         )
         return {language: written for language in LANGUAGES}
 
@@ -217,142 +204,188 @@ def run(monkeypatch):
         job.store, "write", lambda path, text, local: state.files.__setitem__(path, text)
     )
     monkeypatch.setattr(job, "fetch_topic", lambda topic: state.fetch(topic))
-    monkeypatch.setattr(job, "summarize_topic", summarize)
-    monkeypatch.setattr(job, "reflect", reflect)
+    monkeypatch.setattr(job, "plan", plan)
+    monkeypatch.setattr(job, "write_story", write_story)
+    monkeypatch.setattr(job, "observe", observe)
     return state
+
+
+def saved(run, language="en", day="2026-12-20") -> Stories:
+    return Stories.model_validate_json(run.files[f"{day}/{language}/stories.json"])
+
+
+def test_a_run_writes_one_file_of_stories_per_language_and_observes_in_the_plans_conversation(run):
+    run.go()
+    assert all(saved(run, language).stories for language in LANGUAGES)
+    assert [c.messages for c in run.observed] == [[{"role": "user", "content": "plan"}]]
+    assert Day.model_validate_json(run.files["2026-12-20/es/day.json"]).observations == {
+        "world": "w"
+    }
 
 
 def test_a_second_run_in_a_day_makes_nothing_again(run):
     run.go()
-    assert sorted(run.summarized) == sorted(TOPICS) and run.reflected == 1
     before = dict(run.files)
     run.go()
-    assert len(run.summarized) == len(TOPICS) and run.reflected == 1
+    assert run.plans == 1 and len(run.observed) == 1
     assert run.files == before
 
 
-def test_a_failed_topic_is_made_again_and_the_thoughts_wait_for_it(run):
-    run.failing = {"world"}
-    news, _ = run.go()
-    assert news["world"]["en"].reason == "error"
+def test_a_story_in_several_topics_is_written_once(run):
+    a = run.articles[0]
+    run.planned = [Planned("chips", ["world", "business", "technology"], True, [a.id], None)]
+    run.go()
+    assert run.written == ["chips"]
+    assert saved(run).stories[0].topics == ["world", "business", "technology"]
+
+
+def test_a_story_that_fails_twice_is_left_out_and_the_rest_renumbered(run):
+    a = run.articles[0]
+    run.planned = [
+        Planned("broken", ["world"], False, [a.id], None),
+        Planned("fine", ["world"], False, [a.id], None),
+    ]
+    run.go()
+    assert sorted(run.written) == ["broken", "broken", "fine"]
+    assert [(s.headline, s.thread) for s in saved(run).stories] == [("fine", "2026-12-20/1")]
+
+
+def test_a_continuing_story_joins_the_earlier_storys_thread(run):
+    a = run.articles[0]
+    before = Earlier("2026-12-19/2", "2026-12-17/1", None, ["business"], "h", "s")
+    run.planned = [Planned("l", ["world"], False, [a.id], before)]
+    run.go()
+    made = saved(run).stories[0]
+    assert (made.previous, made.thread) == ("2026-12-19/2", "2026-12-17/1")
+
+
+def test_failed_stories_are_made_again_and_observations_wait_for_them(run):
+    run.failing = {"plan"}
+    news, observed = run.go()
+    assert news["en"].reason == "error" and observed
     assert "2026-12-20/en/day.json" not in run.files
 
-    run.failing, run.summarized = set(), []
-    news, thoughts_written = run.go()
-    # Top stories waited for world, so they are made again with it.
-    assert run.summarized == ["world", "general"]
-    assert news["world"]["en"].status == "published"
-    assert thoughts_written
-    assert Day.model_validate_json(run.files["2026-12-20/es/day.json"]).status == "published"
+    run.failing = set()
+    news, observed = run.go()
+    assert news["en"].status == "published" and observed and run.plans == 2
 
 
-def test_top_stories_come_last_and_read_what_every_topic_cites(run):
-    def fetch(topic):
-        return [article(f"https://x/{topic}")]
-
-    run.fetch = fetch
-    run.go()
-    assert run.summarized[-1] == "general"
-    assert sorted(run.given["general"]) == sorted(f"https://x/{topic}" for topic in TOPICS)
-    # The page links top stories' sources from their own articles file.
-    saved = json.loads(run.files["2026-12-20/articles/general.json"])
-    assert len(saved) == len(TOPICS)
-
-
-def test_top_stories_wait_for_a_failed_topic(run):
-    run.failing = {"world"}
-    news, _ = run.go()
-    assert news["general"]["en"].reason == "error"
-    assert "general" not in run.summarized
-
-
-def test_a_topic_missing_one_language_is_made_again(run):
-    run.go()
-    del run.files["2026-12-20/es/health.json"]
-    run.summarized = []
-    run.go()
-    assert run.summarized == ["health"]
-
-
-def test_a_run_of_some_topics_writes_no_thoughts(run):
-    _, thoughts_written = run.go(topics=["world"])
-    assert thoughts_written and run.reflected == 0
-    assert "2026-12-20/en/day.json" not in run.files
-
-
-def test_failed_thoughts_are_reported_and_made_again(run, monkeypatch):
-    def broken(day, briefings, read):
-        raise RuntimeError("Claude is down")
-
-    working = job.reflect
-    monkeypatch.setattr(job, "reflect", broken)
-    _, thoughts_written = run.go()
-    assert not thoughts_written
+def test_failed_observations_are_made_again_without_the_conversation(run):
+    run.failing = {"observe"}
+    _, observed = run.go()
+    assert not observed
     assert Day.model_validate_json(run.files["2026-12-20/en/day.json"]).reason == "error"
 
-    monkeypatch.setattr(job, "reflect", working)
-    _, thoughts_written = run.go()
-    assert thoughts_written and run.reflected == 1
+    run.failing = set()
+    _, observed = run.go()
+    # The stories were saved, so they are not planned again; observing works without the plan.
+    assert observed and run.plans == 1 and run.observed[-1] is None
 
 
 def test_an_article_reported_yesterday_is_skipped_today(run):
     run.go(today=date(2026, 12, 19))
     news, _ = run.go()
-    assert all(briefings["en"].reason == "no_articles" for briefings in news.values())
+    assert news["en"].reason == "no_articles"
 
 
 def test_an_article_saved_yesterday_but_never_reported_is_still_used(run):
-    run.failing = set(TOPICS)
+    run.failing = {"plan"}
     run.go(today=date(2026, 12, 19))
     run.failing = set()
     news, _ = run.go()
-    assert all(briefings["en"].status == "published" for briefings in news.values())
+    assert news["en"].status == "published"
 
 
 def test_a_refetch_keeps_the_articles_already_saved_today(run):
-    run.failing = {"world"}
+    run.failing = {"plan"}
     run.go()
     run.failing, run.articles = set(), [article("https://x/later")]
     run.go()
-    saved = json.loads(run.files["2026-12-20/articles/world.json"])
-    assert [row["url"] for row in saved] == ["https://x/a", "https://x/later"]
+    rows = json.loads(run.files["2026-12-20/articles/world.json"])
+    assert [row["url"] for row in rows] == ["https://x/a", "https://x/later"]
 
 
-# ---------------------------------------------------- what reflect is shown
+# ------------------------------------------------------------ the plan call
 
 
-def test_reflect_is_shown_cross_topic_links_and_histories():
-    shared, alone = article("https://x/shared"), article("https://x/alone")
-    rows = json.dumps(
-        [
-            {"id": a.id, "publisher": "p", "title": a.title, "description": "d"}
-            for a in (shared, alone)
-        ]
-    )
-    files = {
-        "2026-12-20/articles/world.json": rows,
-        "2026-12-20/articles/business.json": rows,
-        "2026-12-19/en/world.json": briefing(story("yesterday", ["z"], "2026-12-19/world/1")),
-    }
-    briefings = {
-        "world": Briefing(
-            status="published",
-            stories=[
-                story("one", [shared.id], "2026-12-19/world/1", previous="2026-12-19/world/1"),
-                story("two", [shared.id, alone.id], "2026-12-20/world/2"),
-            ],
-        ),
-        "business": Briefing(
-            status="published", stories=[story("three", [shared.id], "2026-12-20/business/1")]
-        ),
-        "health": Briefing(status="skipped", reason="no_articles"),
-    }
-    names, stories, shared_lines, histories = material("2026-12-20", briefings, files.get)
-    assert names == ["world/1", "world/2", "business/1"]
-    assert len(stories) == 3
-    # Two stories in one topic citing the same article are not called the same event.
-    assert shared_lines == ["world/1 and business/1"]
-    assert len(histories) == 1 and "yesterday" in histories[0]
+def test_plan_reads_descriptions_cut_short_at_a_word(monkeypatch):
+    long = "word " * 100
+    asked = []
+
+    def ask(request, answer, label, cache=False):
+        asked.append(request)
+        return answer.model_validate({"stories": [], "observations": [], "notes": []})
+
+    monkeypatch.setattr(plan_module, "ask", ask)
+    plan_module.plan({"world": [article("a", description=long)]}, [])
+    listed = asked[0].split("<articles>")[1].split("</articles>")[0]
+    assert "word " * 59 + "word…" in listed and long not in listed
+
+
+def test_plan_shows_each_article_once_with_every_topic_it_came_from(monkeypatch):
+    a, b = article("https://x/a"), article("https://x/b")
+    asked = []
+
+    asked_shapes = []
+
+    def ask(request, answer, label, cache=False):
+        asked.append((request, cache))
+        asked_shapes.append(answer)
+        return answer.model_validate({"stories": [], "observations": [], "notes": []})
+
+    monkeypatch.setattr(plan_module, "ask", ask)
+    planned, conversation = plan_module.plan({"world": [a], "business": [a, b]}, [])
+    request, cache = asked[0]
+    assert request.count(a.id) == 1 and f"{a.id} | world, business |" in request
+    assert cache and conversation.messages[0]["content"] == request
+    assert conversation.messages[1]["role"] == "assistant" and planned == []
+    # The follow-up must answer in the plan's own shape to read it from the cache.
+    assert conversation.answer is asked_shapes[0]
+
+
+# ------------------------------------------------------------ observations
+
+
+def test_observations_naming_a_topic_without_stories_or_no_real_story_are_dropped(monkeypatch):
+    made = [story("one", [], "2026-12-20/1", topics=("world", "business"))]
+
+    def ask(request, answer, label, cache=False):
+        given = {"en": "e", "es": "s"}
+        return answer.model_validate(
+            {
+                "observations": [
+                    {**given, "topic": "world"},
+                    {**given, "topic": "world", "en": "again"},
+                    {**given, "topic": "health"},
+                ],
+                "notes": [{**given, "story": 1}, {**given, "story": 2}],
+            }
+        )
+
+    monkeypatch.setattr(observe_module, "ask", ask)
+    days = observe_module.observe("2026-12-20", made, {}.get, None)
+    assert days["en"].observations == {"world": "e"}
+    assert days["es"].notes == [Note(text="s", story=1)]
+
+
+def test_observations_follow_the_plan_in_its_conversation_and_shape(monkeypatch):
+    asked = []
+
+    def ask(request, answer, label, cache=False):
+        asked.append((request, answer, cache))
+        return answer.model_validate({"stories": [], "observations": [], "notes": []})
+
+    monkeypatch.setattr(observe_module, "ask", ask)
+    shape = _answer([])
+    messages = [{"role": "user", "content": "p"}, {"role": "assistant", "content": "{}"}]
+    conversation = Conversation(messages, shape)
+    observe_module.observe("2026-12-20", [story("one", [], "2026-12-20/1")], {}.get, conversation)
+    request, answer, cache = asked[0]
+    assert request[:2] == messages and request[2]["role"] == "user"
+    assert answer is shape and cache
+
+
+# ------------------------------------------------------------ feeds
 
 
 def test_a_feed_sent_compressed_is_read(monkeypatch):
@@ -379,22 +412,5 @@ def test_every_affiliation_names_a_publisher_in_the_feeds():
     assert set(AFFILIATIONS) <= publishers
 
 
-def test_topic_thoughts_name_only_topics_with_stories(monkeypatch):
-    briefings = {
-        "world": Briefing(status="published", stories=[story("one", [], "2026-12-20/world/1")]),
-        "health": Briefing(status="skipped", reason="no_articles"),
-    }
-
-    def ask(request, answer, label):
-        note = {"en": "e", "es": "s"}
-        topic_notes = [{**note, "topic": "world"}, {**note, "topic": "world", "en": "again"}]
-        with pytest.raises(ValueError):
-            answer.model_validate({"topic_notes": [{**note, "topic": "health"}], "story_notes": []})
-        return answer.model_validate(
-            {"topic_notes": topic_notes, "story_notes": [{**note, "story": "world/1"}]}
-        )
-
-    monkeypatch.setattr(reflect_module, "ask", ask)
-    days = reflect_module.reflect("2026-12-20", briefings, {}.get)
-    assert days["en"].topic_thoughts == {"world": "e"}
-    assert days["es"].thoughts == [Thought(text="s", stories=["world/1"])]
+def test_every_topic_has_feeds():
+    assert set(FEEDS) == set(TOPICS)

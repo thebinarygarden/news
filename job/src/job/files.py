@@ -2,11 +2,11 @@
 contract with `web/shared/files.ts` in this repo: change both in one commit.
 
     <date>/articles/<topic>.json     every article collected, cited or not
-    <date>/<language>/<topic>.json   Briefing: one topic's stories
-    <date>/<language>/day.json       Day: a thought per topic, notes on stories
+    <date>/<language>/stories.json   Stories: the day's stories, each once
+    <date>/<language>/day.json       Day: an observation per topic, notes on stories
 
-The date, language and topic are the path and are not repeated inside. English
-and Spanish files hold the same stories in the same order; only the text differs.
+The date and language are the path and are not repeated inside. English and
+Spanish files hold the same stories in the same order; only the text differs.
 """
 
 from typing import Literal
@@ -19,38 +19,41 @@ from job.topics import Topic
 class Story(BaseModel):
     headline: str
     summary: str
-    # Ids of the articles this story is drawn from; see `<date>/articles/<topic>.json`.
+    # Every topic the story belongs to; it is shown in each of them.
+    topics: list[Topic]
+    # One of the day's most important stories, whatever its topic.
+    top: bool = False
+    # Ids of the articles this story is drawn from, from any topic's
+    # `<date>/articles/<topic>.json`.
     article_ids: list[str]
-    # A story is named `<date>/<topic>/<number>`, its place in its file. A story that
+    # A story is named `<date>/<number>`, its place in its file. A story that
     # develops over several days is a thread: `thread` is the name of its first
     # story and `previous` the story before this one, None on the first day.
     thread: str
     previous: str | None = None
 
 
-class Briefing(BaseModel):
-    """Saved for every topic of a day, even with nothing to publish, so an absent
-    file always means news did not run that day."""
+class Stories(BaseModel):
+    """Saved every day, even with nothing to publish, so an absent file always
+    means news did not run that day."""
 
     status: Literal["published", "skipped"]
-    # Why a skipped topic has no stories; None when published.
+    # Why a skipped day has no stories; None when published.
     reason: Literal["no_articles", "no_stories", "error"] | None = None
     stories: list[Story] = []
 
 
-class Thought(BaseModel):
+class Note(BaseModel):
     text: str
-    # The story it is about, as `<topic>/<number>` within the same day and
-    # language. Days written before topic thoughts also hold thoughts on several
-    # stories, or on none for the day as a whole.
-    stories: list[str]
+    # The number of the story it is about, in the same day's stories.
+    story: int
 
 
 class Day(BaseModel):
-    """Written once every topic of the day is saved."""
+    """Written once the day's stories are saved."""
 
     status: Literal["published", "skipped"]
-    reason: Literal["no_thoughts", "error"] | None = None
-    thoughts: list[Thought] = []
-    # One thought for each topic with stories: what its day adds up to.
-    topic_thoughts: dict[Topic, str] = {}
+    reason: Literal["no_observations", "error"] | None = None
+    # One for each topic with stories: what its stories show.
+    observations: dict[Topic, str] = {}
+    notes: list[Note] = []

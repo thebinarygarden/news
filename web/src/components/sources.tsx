@@ -1,18 +1,20 @@
 import { useState } from 'react';
-import { IconX } from '@binarygarden/flora/icons';
+import { IconArrow, IconX } from '@binarygarden/flora/icons';
 import { Tag } from '@binarygarden/flora/ui';
 import type { Article } from '../../shared/files.ts';
 
 /**
- * A story's sources: every publisher once, as a pill. Picking one lists the
- * titles of its articles, each a link to the article; picking it again, or
- * another, closes it.
+ * A story's sources, closed under a "sources" toggle. Open, every publisher
+ * shows once, as a pill. Picking one lists the titles of its articles, each a
+ * link to the article; picking it again, or another, closes it.
  */
 export function Sources({
   articles,
+  label,
 }: {
   /** the articles the story cites, in the order it cites them */
   articles: Article[];
+  label: string;
 }) {
   const [picked, pick] = useState<string | null>(null);
   const byPublisher = new Map<string, Article[]>();
@@ -23,7 +25,13 @@ export function Sources({
     ]);
   }
   return (
-    <div className="news-sources">
+    <details className="news-sources">
+      <summary>
+        {label}
+        <span className="news-sources-arrow">
+          <IconArrow orientation="down" />
+        </span>
+      </summary>
       <div className="news-sources-publishers">
         {[...byPublisher.keys()].map((publisher) => (
           <Tag
@@ -47,6 +55,6 @@ export function Sources({
           ))}
         </ul>
       )}
-    </div>
+    </details>
   );
 }

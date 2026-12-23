@@ -37,7 +37,8 @@ export function readAddress({
   const query = new URLSearchParams(search);
   return {
     day: pathname.replace(/^\/|\/$/g, '') || undefined,
-    topic: query.get('topic') ?? 'general',
+    // `general` was the top stories tab; its links now open world.
+    topic: (query.get('topic') ?? 'world').replace(/^general$/, 'world'),
     story: query.get('story') ?? undefined,
     lang: query.get('lang') ?? undefined,
   };

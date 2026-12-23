@@ -17,11 +17,17 @@ test('an address round-trips the day, topic, story and language', () => {
   });
 });
 
-test('the bare address asks for the latest day and the top stories', () => {
+test('the bare address asks for the latest day and world', () => {
   expect(readAddress({ pathname: '/', search: '' })).toEqual({
     day: undefined,
-    topic: 'general',
+    topic: 'world',
     story: undefined,
     lang: undefined,
   });
+});
+
+test('a link to the old top stories tab opens world', () => {
+  expect(readAddress({ pathname: '/2026-12-16', search: '?topic=general&story=2' }).topic).toBe(
+    'world'
+  );
 });

@@ -1,17 +1,16 @@
 """News, the daily news briefing.
 
-`job [--local] [topic ...]`
-With no topics, runs all of them.
+`job [--local]`
 
-A run has three steps, and `files.py` describes what each one writes:
+A run has four steps, and `files.py` describes what they write:
 
-1. Collect each topic's articles from its feeds and save all of them.
-2. Summarize each topic into stories, in English and Spanish at once. A story
-   that continues one from an earlier day is tied to it (`threads.py`).
-   `general`, the day's top stories, comes last: it is chosen from its own
-   feeds and every article the other topics' stories cite.
-3. Reflect on the whole day once every topic is saved: a thought for each
-   topic, and notes on single stories.
+1. Collect every topic's articles from its feeds and save all of them.
+2. Plan the day in one call that reads every article: the day's stories, each
+   once, with every topic it belongs to, all its articles from any topic, the
+   earlier story it continues (`threads.py`) and whether it is a top story.
+3. Write each planned story, one call each, in English and Spanish at once.
+4. Observe: in the same conversation as the plan, an observation for each
+   topic and notes on single stories.
 
 A file already saved for today is loaded instead of being made again, so a
 second run in a day costs nothing. A file that records an error is the
@@ -31,132 +30,140 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 from job import store
+from job.claude import Conversation
 from job.fetch import Article, fetch_topic
-from job.files import Briefing, Day
-from job.reflect import reflect
-from job.summarize import summarize_topic
-from job.threads import open_threads
+from job.files import Day, Stories, Story
+from job.observe import observe
+from job.plan import Planned, plan
+from job.threads import Read, open_threads
 from job.topics import LANGUAGES, TOPICS, Language, Topic
+from job.write import Written, write_story
 
-News = dict[Topic, dict[Language, Briefing]]
+News = dict[Language, Stories]
 
 
-def todays_news(today: date, selected: list[Topic], local: bool) -> News:
-    """Today's briefing for every selected topic, loaded if saved and made if not."""
+def collect(today: date, topic: Topic, read: Read, local: bool) -> list[Article]:
+    """Fetches the topic's articles and saves all of them, cited in a story or not.
+
+    An article that yesterday's stories cited is left out, so a late or
+    re-dated article is not reported twice. Stories point at articles by id, so
+    an article already in today's file is kept: a later run that no longer sees
+    it must not break a saved story.
+    """
+    yesterday = read(f"{today - timedelta(days=1)}/en/stories.json")
+    reported = {
+        article_id
+        for story in (Stories.model_validate_json(yesterday).stories if yesterday else [])
+        for article_id in story.article_ids
+    }
+    articles = [article for article in fetch_topic(topic) if article.id not in reported]
+    file = f"{today}/articles/{topic}.json"
+    earlier = None if local else read(file)
+    rows = {row["id"]: row for row in json.loads(earlier)} if earlier else {}
+    for article in articles:
+        rows[article.id] = {**asdict(article), "published": article.published.isoformat()}
+    store.write(file, json.dumps(list(rows.values()), indent=2, ensure_ascii=False), local)
+    return articles
+
+
+def write_all(
+    day: str, planned: list[Planned], articles: dict[str, Article], read: Read
+) -> dict[Language, list[Story]]:
+    """Every planned story, written in parallel and numbered in the plan's order.
+
+    A story whose call fails is tried once more. If it fails again it is left
+    out and logged, rather than costing the whole day.
+    """
+
+    def write(index: int, story: Planned) -> Written | None:
+        for attempt in (1, 2):
+            try:
+                return write_story(story, articles, read, label=f"story {index}")
+            except Exception as error:
+                print(f'[news] story {index} ("{story.label}"), try {attempt}: {error!r}')
+        return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        written = list(pool.map(write, range(1, len(planned) + 1), planned))
+    kept = [(story, text) for story, text in zip(planned, written, strict=True) if text]
+    stories: dict[Language, list[Story]] = {language: [] for language in LANGUAGES}
+    for number, (story, text) in enumerate(kept, start=1):
+        before = story.continues
+        for language in LANGUAGES:
+            stories[language].append(
+                Story(
+                    headline=getattr(text, language).headline,
+                    summary=getattr(text, language).summary,
+                    topics=story.topics,
+                    top=story.top,
+                    article_ids=story.article_ids,
+                    thread=before.thread if before else f"{day}/{number}",
+                    previous=before.name if before else None,
+                )
+            )
+    return stories
+
+
+def todays_news(today: date, local: bool) -> tuple[News, Conversation | None]:
+    """Today's stories, loaded if saved and made if not, and the conversation that
+    planned them: None when they were loaded or failed."""
     day = today.isoformat()
     read = partial(store.read, local=local)
+    files = {language: f"{day}/{language}/stories.json" for language in LANGUAGES}
 
-    def saved(topic: Topic) -> dict[Language, Briefing] | None:
-        """Today's files for the topic, if every language is saved without an error."""
-        if local:
-            return None
-        briefings = {}
-        for language in LANGUAGES:
-            text = read(f"{day}/{language}/{topic}.json")
-            briefing = Briefing.model_validate_json(text) if text else None
-            if briefing is None or briefing.reason == "error":
-                return None
-            briefings[language] = briefing
-        return briefings
-
-    def cited_elsewhere() -> list[Article]:
-        """Every article today's stories in the other topics cite, as saved."""
-        found: dict[str, Article] = {}
-        for topic in TOPICS:
-            text = read(f"{day}/en/{topic}.json")
-            if topic == "general" or not text:
-                continue
-            stories = Briefing.model_validate_json(text).stories
-            cited = {article_id for story in stories for article_id in story.article_ids}
-            for row in json.loads(read(f"{day}/articles/{topic}.json") or "[]"):
-                if row["id"] in cited:
-                    fields = {key: row[key] for key in ("title", "description", "url", "publisher")}
-                    published = datetime.fromisoformat(row["published"])
-                    found[row["id"]] = Article(**fields, published=published)
-        return list(found.values())
-
-    def collect(topic: Topic) -> list[Article]:
-        """Fetches the topic's articles and saves all of them, cited in a story or not.
-
-        An article that yesterday's stories cited is left out, so a late or
-        re-dated article is not reported twice. Stories point at articles by
-        id, so an article already in today's file is kept: a later run that no
-        longer sees it must not break a saved story.
-        """
-        yesterday = read(f"{today - timedelta(days=1)}/en/{topic}.json")
-        reported = {
-            article_id
-            for story in (Briefing.model_validate_json(yesterday).stories if yesterday else [])
-            for article_id in story.article_ids
+    if not local:
+        found = {language: read(file) for language, file in files.items()}
+        saved = {
+            language: Stories.model_validate_json(text) for language, text in found.items() if text
         }
-        fetched = fetch_topic(topic) + (cited_elsewhere() if topic == "general" else [])
-        unique = {article.id: article for article in fetched}.values()
-        articles = [article for article in unique if article.id not in reported]
-        file = f"{day}/articles/{topic}.json"
-        earlier = None if local else read(file)
-        rows = {row["id"]: row for row in json.loads(earlier)} if earlier else {}
-        for article in articles:
-            rows[article.id] = {**asdict(article), "published": article.published.isoformat()}
-        store.write(file, json.dumps(list(rows.values()), indent=2, ensure_ascii=False), local)
-        return articles
+        if len(saved) == len(LANGUAGES) and all(s.reason != "error" for s in saved.values()):
+            print("[news] stories: already saved, not made again")
+            return saved, None
 
-    def make(topic: Topic, waiting: list[Topic] | None = None) -> dict[Language, Briefing]:
-        stories, reason = None, None
-        if waiting:
-            # Top stories are chosen from every topic, so they wait for a failed one.
-            print(f"[news] {topic}: waits for {', '.join(waiting)}")
-            reason = "error"
-        elif not (articles := collect(topic)):
+    stories, reason, conversation = None, None, None
+    try:
+        with ThreadPoolExecutor(max_workers=len(TOPICS)) as pool:
+            collected = list(pool.map(lambda topic: collect(today, topic, read, local), TOPICS))
+        by_id = {article.id: article for found in collected for article in found}
+        if not by_id:
             reason = "no_articles"
         else:
-            try:
-                earlier = open_threads(today, topic, read)
-                stories = summarize_topic(day, topic, articles, earlier)
-                if not stories["en"]:
-                    reason = "no_stories"
-            except Exception as error:  # one failed topic must not cost the rest
-                print(f"[news] {topic}: failed: {error!r}")
-                reason = "error"
-        briefings = {}
-        for language in LANGUAGES:
-            if reason:
-                briefings[language] = Briefing(status="skipped", reason=reason)
-            else:
-                briefings[language] = Briefing(status="published", stories=stories[language])
-            text = briefings[language].model_dump_json(indent=2)
-            store.write(f"{day}/{language}/{topic}.json", text, local)
-        continuing = sum(bool(story.previous) for story in briefings["en"].stories)
-        outcome = reason or f"{len(briefings['en'].stories)} stories, {continuing} continuing"
-        print(f"[news] {topic}: {briefings['en'].status} ({outcome})")
-        return briefings
-
-    with ThreadPoolExecutor(max_workers=len(selected)) as pool:
-        # Results come back in the order of `selected`.
-        news = dict(zip(selected, pool.map(saved, selected), strict=True))
-        for topic in [topic for topic, briefings in news.items() if briefings]:
-            print(f"[news] {topic}: already saved, not made again")
-        pending = [topic for topic, briefings in news.items() if briefings is None]
-        rest = [topic for topic in pending if topic != "general"]
-        news.update(zip(rest, pool.map(make, rest), strict=True))
-    if "general" in pending:
-        failed = [topic for topic in rest if news[topic]["en"].reason == "error"]
-        news["general"] = make("general", failed)
-    return news
+            articles = dict(zip(TOPICS, collected, strict=True))
+            planned, conversation = plan(articles, open_threads(today, read))
+            stories = write_all(day, planned, by_id, read)
+            if not stories["en"]:
+                reason = "no_stories"
+    except Exception as error:
+        print(f"[news] stories: failed: {error!r}")
+        reason, conversation = "error", None
+    news: News = {}
+    for language, file in files.items():
+        if reason:
+            news[language] = Stories(status="skipped", reason=reason)
+        else:
+            news[language] = Stories(status="published", stories=stories[language])
+        store.write(file, news[language].model_dump_json(indent=2), local)
+    english = news["en"].stories
+    counts = (
+        f"{len(english)} stories, {sum(story.top for story in english)} top, "
+        f"{sum(bool(story.previous) for story in english)} continuing, "
+        f"{sum(len(story.topics) > 1 for story in english)} in several topics"
+    )
+    print(f"[news] stories: {news['en'].status} ({reason or counts})")
+    return news, conversation
 
 
-def todays_thoughts(today: date, news: News, local: bool) -> bool:
-    """Writes the day's thoughts, once, when every topic of the day is saved.
+def todays_observations(
+    today: date, news: News, conversation: Conversation | None, local: bool
+) -> bool:
+    """Writes the day's observations, once, after its stories are saved.
 
-    Returns False when the thoughts could not be written and should be retried.
+    Returns False when they could not be written and should be retried.
     """
     day = today.isoformat()
     read = partial(store.read, local=local)
-
-    if set(news) != set(TOPICS):
-        print("[news] day: thoughts are written by a run of every topic, not this one")
-        return True
-    if any(briefings["en"].reason == "error" for briefings in news.values()):
-        print("[news] day: a topic failed, so no thoughts yet")
+    if news["en"].reason == "error":
+        print("[news] day: the stories failed, so no observations yet")
         return True
     files = {language: f"{day}/{language}/day.json" for language in LANGUAGES}
     if not local:
@@ -165,39 +172,33 @@ def todays_thoughts(today: date, news: News, local: bool) -> bool:
             print("[news] day: already saved, not made again")
             return True
     try:
-        days = reflect(day, {topic: briefings["en"] for topic, briefings in news.items()}, read)
-    except Exception as error:  # the briefings are saved; only the thoughts are retried
+        days = observe(day, news["en"].stories, read, conversation)
+    except Exception as error:  # the stories are saved; only the observations are retried
         print(f"[news] day: failed: {error!r}")
         days = {language: Day(status="skipped", reason="error") for language in LANGUAGES}
     for language, file in files.items():
         store.write(file, days[language].model_dump_json(indent=2), local)
     written = days["en"]
-    reason = written.reason
-    counts = f"{len(written.topic_thoughts)} topic thoughts, {len(written.thoughts)} story notes"
-    print(f"[news] day: {reason or counts}")
-    return reason != "error"
+    counts = f"{len(written.observations)} observations, {len(written.notes)} notes"
+    print(f"[news] day: {written.reason or counts}")
+    return written.reason != "error"
 
 
 def run(args: list[str]) -> None:
-    # A mistyped --local must not fall through to a run against the real bucket.
-    if unknown := [arg for arg in args if arg.startswith("--") and arg != "--local"]:
-        raise SystemExit(f"Unknown options: {', '.join(unknown)}")
-    asked = [arg for arg in args if not arg.startswith("--")]
-    if unknown := [arg for arg in asked if arg not in TOPICS]:
-        raise SystemExit(f"Unknown topics: {', '.join(unknown)}")
-    selected = [topic for topic in TOPICS if topic in asked] or list(TOPICS)
+    # A mistyped option must not fall through to a run against the real bucket.
+    if unknown := [arg for arg in args if arg != "--local"]:
+        raise SystemExit(f"Unknown arguments: {', '.join(unknown)}")
     local = "--local" in args
 
     # The briefing is dated by the morning it is sent, in the schedule's timezone.
     today = datetime.now(ZoneInfo("America/New_York")).date()
-    news = todays_news(today, selected, local)
-    thoughts_written = todays_thoughts(today, news, local)
-    failed = [topic for topic, briefings in news.items() if briefings["en"].reason == "error"]
-    published = sum(briefings["en"].status == "published" for briefings in news.values())
-    print(f"[news] done: {published} of {len(news)} topics published")
-    if failed or not thoughts_written:
+    news, conversation = todays_news(today, local)
+    observed = todays_observations(today, news, conversation, local)
+    print(f"[news] done: {len(news['en'].stories)} stories")
+    if news["en"].reason == "error" or not observed:
         # A failing exit makes Cloud Run retry the job; what is saved is not made again.
-        raise SystemExit(f"[news] failed: {', '.join(failed) or "the day's thoughts"}")
+        failed = "the stories" if news["en"].reason == "error" else "the observations"
+        raise SystemExit(f"[news] failed: {failed}")
 
 
 def main() -> None:

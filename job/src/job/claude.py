@@ -1,10 +1,11 @@
 import os
+from dataclasses import dataclass
 
 import anthropic
 import google.auth.transport.requests
 from anthropic.lib.credentials import WorkloadIdentityCredentials
 from google.oauth2 import id_token
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from job.prompts import SYSTEM_PROMPT
 
@@ -39,11 +40,41 @@ def _client() -> anthropic.Anthropic:
 client = _client()
 
 
-def ask[Answer: BaseModel](request: str, answer: type[Answer], label: str) -> Answer:
-    """One Claude call that must come back in the shape of `answer`."""
-    response = client.beta.messages.parse(
+# A conversation as the API takes it: alternating user and assistant messages.
+Messages = list[dict]
+
+
+@dataclass
+class Conversation:
+    """A finished call that a follow-up continues. The follow-up must answer in the same
+    shape: the shape is part of what the prompt cache keys on, so another shape
+    would read the whole conversation again at full price."""
+
+    messages: Messages
+    answer: type[BaseModel]
+
+
+def ask[Answer: BaseModel](
+    request: str | Messages, answer: type[Answer], label: str, cache: bool = False
+) -> Answer:
+    """One Claude call that must come back in the shape of `answer`.
+
+    `request` is one user message, or a whole conversation ending in one. With
+    `cache`, the conversation's first message is cached (prompt caching), so a
+    follow-up that starts with the same message reads it for a twentieth of the price.
+    """
+    messages = [{"role": "user", "content": request}] if isinstance(request, str) else request
+    if cache:
+        first, *rest = messages
+        text = first["content"]
+        block = {"type": "text", "text": text, "cache_control": {"type": "ephemeral"}}
+        messages = [{**first, "content": [block]}, *rest]
+    # Streamed, because a call this long is refused unless it streams. The planning
+    # call's answer lists every story with its articles after Claude's own
+    # thinking, which shares the same output budget.
+    with client.beta.messages.stream(
         model="claude-opus-5-5",
-        max_tokens=20000,
+        max_tokens=64000,
         # If a safety classifier declines a request (news covers sensitive
         # subjects), the API reruns it on a fallback model in the same call.
         betas=["server-side-fallback-2026-07-01"],
@@ -51,13 +82,25 @@ def ask[Answer: BaseModel](request: str, answer: type[Answer], label: str) -> An
         output_config={"effort": "medium"},
         output_format=answer,
         system=SYSTEM_PROMPT,
-        messages=[{"role": "user", "content": request}],
-    )
+        messages=messages,
+    ) as stream:
+        try:
+            response = stream.get_final_message()
+        except ValidationError as error:
+            raise RuntimeError(f"{label}: the answer was cut off or malformed") from error
     if response.stop_reason == "refusal":
         category = response.stop_details.category if response.stop_details else None
         raise RuntimeError(f"refused ({category or 'no category'})")
     if response.parsed_output is None:
         raise RuntimeError(f"no parsable answer (stop reason: {response.stop_reason})")
     usage = response.usage
-    print(f"[news] {label}: {usage.input_tokens} input, {usage.output_tokens} output tokens")
+    cached = ""
+    if usage.cache_creation_input_tokens or usage.cache_read_input_tokens:
+        cached = (
+            f", {usage.cache_creation_input_tokens or 0} cache write,"
+            f" {usage.cache_read_input_tokens or 0} cache read"
+        )
+    print(
+        f"[news] {label}: {usage.input_tokens} input, {usage.output_tokens} output tokens{cached}"
+    )
     return response.parsed_output
