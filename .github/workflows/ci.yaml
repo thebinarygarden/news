@@ -1,0 +1,68 @@
+name: CI
+
+# Runs on every PR into main, so a broken page or job shows on the PR instead of
+# failing the deploy after the merge. One job named `check`, the status check the
+# branch ruleset requires; it checks both folders, so it reports on every PR.
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # pnpm version comes from the packageManager field in package.json
+      - name: Install pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          package_json_file: web/package.json
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: 'pnpm'
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      # Same uv version as the job's Dockerfile; uv installs the Python in .python-version.
+      - name: Install uv
+        run: pipx install uv==0.13.15
+
+      - name: Page - install dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Page - typecheck
+        working-directory: web
+        run: pnpm typecheck
+
+      - name: Page - test
+        working-directory: web
+        run: pnpm test
+
+      - name: Page - build
+        working-directory: web
+        run: pnpm build
+
+      - name: Job - install dependencies
+        working-directory: job
+        run: uv sync --frozen
+
+      - name: Job - lint
+        working-directory: job
+        run: uv run ruff check
+
+      - name: Job - check formatting
+        working-directory: job
+        run: uv run ruff format --check
+
+      - name: Job - test
+        working-directory: job
+        run: uv run pytest

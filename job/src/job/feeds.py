@@ -16,30 +16,25 @@ class Feed:
 FEEDS: dict[Topic, list[Feed]] = {
     "general": [
         Feed("BBC News", "https://feeds.bbci.co.uk/news/rss.xml"),
-        Feed("NPR", "https://feeds.npr.org/1001/rss.xml"),
         Feed("The Guardian", "https://www.theguardian.com/international/rss"),
         Feed("PBS NewsHour", "https://www.pbs.org/newshour/feeds/rss/headlines"),
         # Europe
         Feed("DW", "https://rss.dw.com/rdf/rss-en-top"),
         Feed("Euronews", "https://www.euronews.com/rss"),
         Feed("RFI", "https://www.rfi.fr/en/rss"),
-        Feed("UN News", "https://news.un.org/feed/subscribe/en/news/all/rss.xml"),
     ],
     "world": [
         Feed("BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml"),
         Feed("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
         Feed("The Guardian", "https://www.theguardian.com/world/rss"),
-        Feed("NPR", "https://feeds.npr.org/1004/rss.xml"),
         Feed("France 24", "https://www.france24.com/en/rss"),
         # Africa and the Middle East
-        Feed("+972 Magazine", "https://www.972mag.com/feed/"),
         Feed("Actualite.cd", "https://actualite.cd/rss.xml"),
         Feed("Africanews", "https://www.africanews.com/feed/rss"),
         Feed("Al-Monitor", "https://www.al-monitor.com/rss.xml"),
         Feed("AllAfrica", "https://allafrica.com/tools/headlines/rdf/latest/headlines.rdf"),
         Feed("Amwaj", "https://www.amwaj.media/rss"),
         Feed("Annahar", "https://www.annahar.com/rss"),
-        Feed("Arab News", "https://www.arabnews.com/rss.xml"),
         Feed("BBC Arabic", "https://www.bbc.com/arabic/index.xml"),
         Feed("BBC Persian", "https://feeds.bbci.co.uk/persian/rss.xml"),
         Feed("Bianet", "https://bianet.org/english/rss"),
@@ -86,7 +81,6 @@ FEEDS: dict[Topic, list[Feed]] = {
         # Asia and the Pacific
         Feed("24.kg", "https://24.kg/english/rss/"),
         Feed("ABC Australia", "https://www.abc.net.au/news/feed/45910/rss.xml"),
-        Feed("Antara", "https://en.antaranews.com/rss/news.xml"),
         Feed("Asia Times", "https://asiatimes.com/feed/"),
         Feed("Bangkok Post", "https://www.bangkokpost.com/rss/data/topstories.xml"),
         Feed("BBC Chinese", "https://feeds.bbci.co.uk/zhongwen/simp/rss.xml"),
@@ -150,7 +144,6 @@ FEEDS: dict[Topic, list[Feed]] = {
         Feed("EUobserver", "https://euobserver.com/rss"),
         Feed("Euractiv", "https://www.euractiv.com/feed/"),
         Feed("France 24", "https://www.france24.com/en/europe/rss"),
-        Feed("franceinfo", "https://www.francetvinfo.fr/titres.rss"),
         Feed("Interfax-Ukraine", "https://en.interfax.com.ua/news/last.rss"),
         Feed("Kyiv Independent", "https://kyivindependent.com/news-archive/rss/"),
         Feed("Kyiv Post", "https://www.kyivpost.com/feed"),
@@ -162,14 +155,11 @@ FEEDS: dict[Topic, list[Feed]] = {
         Feed("NOS", "https://feeds.nos.nl/nosnieuwsalgemeen"),
         Feed("Notes from Poland", "https://notesfrompoland.com/feed/"),
         Feed("Novaya Gazeta Europe", "https://novayagazeta.eu/feed/rss/en"),
-        Feed("NRK", "https://www.nrk.no/toppsaker.rss"),
         Feed("NV", "https://english.nv.ua/rss/all.xml"),
         Feed("OC Media", "https://oc-media.org/feed/"),
         Feed("OCCRP", "https://www.occrp.org/en/feed"),
         Feed("Politico Europe", "https://www.politico.eu/feed/"),
-        Feed("RFE/RL", "https://www.rferl.org/api/zbqiml-vomx-tpeqkmy"),
         Feed("RTÉ", "https://www.rte.ie/feeds/rss/?index=/news/"),
-        Feed("SVT", "https://www.svt.se/nyheter/rss.xml"),
         Feed("tagesschau", "https://www.tagesschau.de/xml/rss2/"),
         Feed("The Irish Times", "https://www.irishtimes.com/arc/outboundfeeds/feed-world/"),
         Feed("The Local", "https://www.thelocal.com/feeds/rss.php"),
@@ -227,7 +217,6 @@ FEEDS: dict[Topic, list[Feed]] = {
     "business": [
         Feed("BBC News", "https://feeds.bbci.co.uk/news/business/rss.xml"),
         Feed("The Guardian", "https://www.theguardian.com/business/rss"),
-        Feed("NPR", "https://feeds.npr.org/1006/rss.xml"),
         Feed("CNBC", "https://www.cnbc.com/id/10001147/device/rss/rss.html"),
         Feed("MarketWatch", "https://feeds.content.dowjones.io/public/rss/mw_topstories"),
         # Africa and the Middle East
@@ -315,7 +304,6 @@ FEEDS: dict[Topic, list[Feed]] = {
     "science": [
         Feed("BBC News", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml"),
         Feed("The Guardian", "https://www.theguardian.com/science/rss"),
-        Feed("NPR", "https://feeds.npr.org/1007/rss.xml"),
         Feed("ScienceDaily", "https://www.sciencedaily.com/rss/top/science.xml"),
         Feed("Nature", "https://www.nature.com/nature.rss"),
         # Europe
@@ -333,7 +321,6 @@ FEEDS: dict[Topic, list[Feed]] = {
         Feed("Mongabay", "https://news.mongabay.com/feed/"),
         Feed("NASA", "https://www.nasa.gov/news-release/feed/"),
         Feed("New Scientist", "https://www.newscientist.com/feed/home/"),
-        Feed("Phys.org", "https://phys.org/rss-feed/"),
         Feed("Quanta Magazine", "https://api.quantamagazine.org/feed/"),
         Feed("Science", "https://www.science.org/rss/news_current.xml"),
         Feed("Science News", "https://www.sciencenews.org/feed"),
@@ -344,7 +331,6 @@ FEEDS: dict[Topic, list[Feed]] = {
     ],
     "health": [
         Feed("BBC News", "https://feeds.bbci.co.uk/news/health/rss.xml"),
-        Feed("NPR", "https://feeds.npr.org/1128/rss.xml"),
         Feed("The Guardian", "https://www.theguardian.com/society/health/rss"),
         Feed("STAT", "https://www.statnews.com/feed/"),
         Feed("KFF Health News", "https://kffhealthnews.org/feed/"),
@@ -360,7 +346,6 @@ FEEDS: dict[Topic, list[Feed]] = {
         Feed("AllAfrica", "https://allafrica.com/tools/headlines/rdf/health/headlines.rdf"),
         Feed("Devex", "https://www.devex.com/news/feed.rss"),
         Feed("Health Policy Watch", "https://healthpolicy-watch.news/feed/"),
-        Feed("Medical Xpress", "https://medicalxpress.com/rss-feed/"),
         Feed("News-Medical", "https://www.news-medical.net/syndication.axd?format=rss"),
         Feed("South China Morning Post", "https://www.scmp.com/rss/318208/feed"),
         Feed("The Hindu", "https://www.thehindu.com/sci-tech/health/feeder/default.rss"),
@@ -404,7 +389,6 @@ FEEDS: dict[Topic, list[Feed]] = {
         Feed("BBC News", "https://feeds.bbci.co.uk/news/entertainment_and_arts/rss.xml"),
         Feed("The Guardian", "https://www.theguardian.com/culture/rss"),
         Feed("Variety", "https://variety.com/feed/"),
-        Feed("NPR", "https://feeds.npr.org/1008/rss.xml"),
         # Latin America and Spain
         Feed("Billboard Español", "https://www.billboard.com/c/espanol/feed/"),
         Feed("Clarín", "https://www.clarin.com/rss/espectaculos/"),
@@ -417,7 +401,6 @@ FEEDS: dict[Topic, list[Feed]] = {
         Feed("G1", "https://g1.globo.com/rss/g1/pop-arte/"),
         Feed("Infobae", "https://www.infobae.com/arc/outboundfeeds/rss/category/teleshow/"),
         # Global
-        Feed("Anime News Network", "https://www.animenewsnetwork.com/news/rss.xml"),
         Feed("Billboard", "https://www.billboard.com/feed/"),
         Feed("Bollywood Hungama", "https://www.bollywoodhungama.com/feed/"),
         Feed("Deadline", "https://deadline.com/feed/"),
@@ -445,8 +428,6 @@ FEEDS: dict[Topic, list[Feed]] = {
 # only the publisher's name.
 AFFILIATIONS: dict[str, str] = {
     "Al Jazeera": "Qatari state-funded broadcaster",
-    "Antara": "Indonesian state news agency",
-    "Arab News": "Saudi state-aligned newspaper",
     "CGTN": "Chinese state broadcaster",
     "Daily Sabah": "Turkish pro-government newspaper",
     "Focus Taiwan": "Taiwan's state-funded news agency",
@@ -454,7 +435,6 @@ AFFILIATIONS: dict[str, str] = {
     "Hürriyet Daily News": "Turkish newspaper with a pro-government owner",
     "Kazinform": "Kazakh state news agency",
     "Middle East Monitor": "pro-Palestinian advocacy outlet",
-    "RFE/RL": "US government-funded broadcaster",
     "Ukrinform": "Ukrainian state news agency",
     "VnExpress": "Vietnamese outlet under state press controls",
     "Yeni Şafak": "Turkish pro-government newspaper",
