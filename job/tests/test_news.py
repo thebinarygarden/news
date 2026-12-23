@@ -10,11 +10,9 @@ import pytest
 
 import job
 from job import fetch
-from job.claude import Conversation
 from job.feeds import AFFILIATIONS, FEEDS
 from job.fetch import Article
 from job.files import Day, Note, Stories, Story
-from job.observe import Observations
 from job.plan import Planned, _answer, check_plan
 from job.threads import Earlier, history, open_threads
 from job.topics import LANGUAGES, TOPICS
@@ -66,9 +64,7 @@ def earlier(name: str, thread: str | None = None) -> Earlier:
 def drafts(earlier_stories: list[Earlier], *planned: dict) -> list:
     answer = _answer(earlier_stories)
     base = {"label": "l", "topics": ["world"], "top": False}
-    return answer(
-        stories=[{**base, **given} for given in planned], observations=[], notes=[]
-    ).stories
+    return answer(stories=[{**base, **given} for given in planned]).stories
 
 
 # ---------------------------------------------------------------- threads
@@ -115,18 +111,15 @@ def test_history_starts_after_a_gap_when_an_earlier_file_is_gone():
 # ------------------------------------------------- checks after Claude plans
 
 
-def test_unknown_and_repeated_ids_and_topics_are_dropped():
+def test_unknown_and_repeated_article_numbers_and_topics_are_dropped():
     a, b = article("https://x/a"), article("https://x/b")
     planned = check_plan(
         drafts(
             [],
-            {"article_ids": ["invented"]},
-            {
-                "article_ids": [a.id, "invented", a.id, b.id],
-                "topics": ["world", "business", "world"],
-            },
+            {"articles": [9]},
+            {"articles": [1, 9, 1, 2], "topics": ["world", "business", "world"]},
         ),
-        {a.id, b.id},
+        {1: a.id, 2: b.id},
         [],
     )
     assert len(planned) == 1
@@ -136,16 +129,16 @@ def test_unknown_and_repeated_ids_and_topics_are_dropped():
 
 def test_claude_cannot_name_a_topic_or_earlier_story_that_does_not_exist():
     with pytest.raises(ValueError):
-        drafts([], {"article_ids": ["a"], "topics": ["general"]})
+        drafts([], {"articles": [1], "topics": ["general"]})
     with pytest.raises(ValueError):
-        drafts([earlier("2026-12-19/1")], {"article_ids": ["a"], "continues": "2026-12-19/9"})
+        drafts([earlier("2026-12-19/1")], {"articles": [1], "continues": "2026-12-19/9"})
 
 
 def test_a_story_may_continue_one_from_another_topic_once():
     a = article("https://x/a")
     before = Earlier("2026-12-19/2", "2026-12-17/1", None, ["business"], "h", "s")
-    claim = {"article_ids": [a.id], "continues": before.name}
-    planned = check_plan(drafts([before], claim, claim), {a.id}, [before])
+    claim = {"articles": [1], "continues": before.name}
+    planned = check_plan(drafts([before], claim, claim), {1: a.id}, [before])
     assert [p.continues for p in planned] == [before, None]
 
 
@@ -168,9 +161,12 @@ def run(monkeypatch):
         def fetch(self, topic):
             return list(self.articles)
 
-        def go(self, today=TODAY):
-            news, conversation = job.todays_news(today, local=False)
-            return news, job.todays_observations(today, news, conversation, local=False)
+        def go(self, today=TODAY, replay=False):
+            news, conversation, _ = job.todays_news(today, local=False, replay=replay)
+            observed, _ = job.todays_observations(
+                today, news, conversation, local=False, replay=replay
+            )
+            return news, observed
 
     state = Run()
     state.files, state.written, state.observed, state.failing = {}, [], [], set()
@@ -181,7 +177,7 @@ def run(monkeypatch):
             raise RuntimeError("Claude is down")
         first = next(found[0] for found in articles.values() if found)
         planned = state.planned or [Planned("l", ["world"], True, [first.id], None)]
-        return planned, Conversation([{"role": "user", "content": "plan"}], Observations)
+        return planned, [{"role": "user", "content": "plan"}]
 
     def write_story(planned, articles, read, label):
         state.written.append(planned.label)
@@ -217,7 +213,7 @@ def saved(run, language="en", day="2026-12-20") -> Stories:
 def test_a_run_writes_one_file_of_stories_per_language_and_observes_in_the_plans_conversation(run):
     run.go()
     assert all(saved(run, language).stories for language in LANGUAGES)
-    assert [c.messages for c in run.observed] == [[{"role": "user", "content": "plan"}]]
+    assert run.observed == [[{"role": "user", "content": "plan"}]]
     assert Day.model_validate_json(run.files["2026-12-20/es/day.json"]).observations == {
         "world": "w"
     }
@@ -296,6 +292,16 @@ def test_an_article_saved_yesterday_but_never_reported_is_still_used(run):
     assert news["en"].status == "published"
 
 
+def test_a_replay_remakes_a_day_from_its_saved_articles_without_the_feeds(run):
+    run.go()
+    saved = run.files[f"{TODAY}/articles/world.json"]
+    run.articles = []  # the feeds have nothing now; a replay must not read them
+    news, observed = run.go(replay=True)
+    assert run.plans == 2 and observed
+    assert news["en"].stories[0].article_ids == [article("https://x/a").id]
+    assert run.files[f"{TODAY}/articles/world.json"] == saved
+
+
 def test_a_refetch_keeps_the_articles_already_saved_today(run):
     run.failing = {"plan"}
     run.go()
@@ -312,9 +318,9 @@ def test_plan_reads_descriptions_cut_short_at_a_word(monkeypatch):
     long = "word " * 100
     asked = []
 
-    def ask(request, answer, label, cache=False):
+    def ask(request, answer, label):
         asked.append(request)
-        return answer.model_validate({"stories": [], "observations": [], "notes": []})
+        return answer.model_validate({"stories": []})
 
     monkeypatch.setattr(plan_module, "ask", ask)
     plan_module.plan({"world": [article("a", description=long)]}, [])
@@ -326,21 +332,21 @@ def test_plan_shows_each_article_once_with_every_topic_it_came_from(monkeypatch)
     a, b = article("https://x/a"), article("https://x/b")
     asked = []
 
-    asked_shapes = []
-
-    def ask(request, answer, label, cache=False):
-        asked.append((request, cache))
-        asked_shapes.append(answer)
-        return answer.model_validate({"stories": [], "observations": [], "notes": []})
+    def ask(request, answer, label):
+        asked.append(request)
+        return answer.model_validate(
+            {"stories": [{"label": "l", "topics": ["world"], "top": False, "articles": [2]}]}
+        )
 
     monkeypatch.setattr(plan_module, "ask", ask)
     planned, conversation = plan_module.plan({"world": [a], "business": [a, b]}, [])
-    request, cache = asked[0]
-    assert request.count(a.id) == 1 and f"{a.id} | world, business |" in request
-    assert cache and conversation.messages[0]["content"] == request
-    assert conversation.messages[1]["role"] == "assistant" and planned == []
-    # The follow-up must answer in the plan's own shape to read it from the cache.
-    assert conversation.answer is asked_shapes[0]
+    request = asked[0]
+    # Each article is listed once, by number, with every topic it came from, and a
+    # number Claude cites becomes that article's id.
+    assert "1 | world, business |" in request and "2 | business |" in request
+    assert a.id not in request and planned[0].article_ids == [b.id]
+    assert conversation[0]["content"] == request
+    assert conversation[1]["role"] == "assistant"
 
 
 # ------------------------------------------------------------ observations
@@ -349,7 +355,7 @@ def test_plan_shows_each_article_once_with_every_topic_it_came_from(monkeypatch)
 def test_observations_naming_a_topic_without_stories_or_no_real_story_are_dropped(monkeypatch):
     made = [story("one", [], "2026-12-20/1", topics=("world", "business"))]
 
-    def ask(request, answer, label, cache=False):
+    def ask(request, answer, label):
         given = {"en": "e", "es": "s"}
         return answer.model_validate(
             {
@@ -368,21 +374,17 @@ def test_observations_naming_a_topic_without_stories_or_no_real_story_are_droppe
     assert days["es"].notes == [Note(text="s", story=1)]
 
 
-def test_observations_follow_the_plan_in_its_conversation_and_shape(monkeypatch):
+def test_observations_follow_the_plan_in_its_conversation(monkeypatch):
     asked = []
 
-    def ask(request, answer, label, cache=False):
-        asked.append((request, answer, cache))
-        return answer.model_validate({"stories": [], "observations": [], "notes": []})
+    def ask(request, answer, label):
+        asked.append(request)
+        return answer.model_validate({"observations": [], "notes": []})
 
     monkeypatch.setattr(observe_module, "ask", ask)
-    shape = _answer([])
     messages = [{"role": "user", "content": "p"}, {"role": "assistant", "content": "{}"}]
-    conversation = Conversation(messages, shape)
-    observe_module.observe("2026-12-20", [story("one", [], "2026-12-20/1")], {}.get, conversation)
-    request, answer, cache = asked[0]
-    assert request[:2] == messages and request[2]["role"] == "user"
-    assert answer is shape and cache
+    observe_module.observe("2026-12-20", [story("one", [], "2026-12-20/1")], {}.get, messages)
+    assert asked[0][:2] == messages and asked[0][2]["role"] == "user"
 
 
 # ------------------------------------------------------------ feeds

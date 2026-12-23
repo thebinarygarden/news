@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from job.claude import Conversation, ask
+from job.claude import Messages, ask
 from job.files import Day, Note, Story
 from job.prompts import observe_request
 from job.threads import Read, history
@@ -61,12 +61,12 @@ def material(day: str, stories: list[Story], read: Read, sources: bool) -> tuple
 
 
 def observe(
-    day: str, stories: list[Story], read: Read, conversation: Conversation | None
+    day: str, stories: list[Story], read: Read, conversation: Messages | None
 ) -> dict[Language, Day]:
     """One Claude call: the day's stories in; an observation per topic and story notes out.
 
-    With the planning conversation, it is asked as a follow-up there, in the
-    plan's answer shape, so it reads the articles again from the prompt cache.
+    With the planning conversation, it is asked as a follow-up there, with every
+    article still in view.
     """
     if not stories:
         return {language: Day(status="skipped", reason="no_observations") for language in LANGUAGES}
@@ -74,10 +74,7 @@ def observe(
     request = observe_request(listed, histories)
     if conversation:
         answer = ask(
-            [*conversation.messages, {"role": "user", "content": request}],
-            conversation.answer,
-            label="day",
-            cache=True,
+            [*conversation, {"role": "user", "content": request}], Observations, label="day"
         )
     else:
         answer = ask(request, Observations, label="day")

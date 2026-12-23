@@ -10,9 +10,8 @@ from typing import Literal
 
 from pydantic import BaseModel, create_model
 
-from job.claude import Conversation, ask
+from job.claude import Messages, ask
 from job.fetch import Article
-from job.observe import Observation, StoryNote
 from job.prompts import plan_request
 from job.threads import Earlier
 from job.topics import TOPICS, Topic
@@ -40,19 +39,14 @@ def _answer(earlier: list[Earlier]) -> type[BaseModel]:
         "label": str,
         "topics": list[Literal[*TOPICS]],
         "top": bool,
-        "article_ids": list[str],
+        # Cited by number in the listing: Claude copies a short number more reliably
+        # than a ten-character id.
+        "articles": list[int],
     }
     if earlier:
         fields["continues"] = Literal[*(story.name for story in earlier)] | None
     story = create_model("PlannedStory", **{name: (kind, ...) for name, kind in fields.items()})
-    # The observations asked for later in the same conversation share this shape, so
-    # the follow-up reads the plan from the prompt cache. The plan leaves them empty.
-    return create_model(
-        "Plan",
-        stories=(list[story], ...),
-        observations=(list[Observation], ...),
-        notes=(list[StoryNote], ...),
-    )
+    return create_model("Plan", stories=(list[story], ...))
 
 
 # The plan reads every article of the day, so each description is cut to its start,
@@ -69,7 +63,7 @@ def _shortened(description: str) -> str:
 
 def plan(
     articles: dict[Topic, list[Article]], earlier: list[Earlier]
-) -> tuple[list[Planned], Conversation]:
+) -> tuple[list[Planned], Messages]:
     """One Claude call: every topic's articles in, the day's stories out.
 
     Also returns the conversation, so the day's observations can be asked for
@@ -81,11 +75,12 @@ def plan(
         for article in found:
             topics_of.setdefault(article.id, []).append(topic)
             by_id.setdefault(article.id, article)
+    numbered = dict(enumerate(by_id, start=1))
     request = plan_request(
         articles="\n\n".join(
-            f"{article.id} | {', '.join(topics_of[article.id])} | {article.publisher} | "
-            f"{article.title}\n{_shortened(article.description)}"
-            for article in by_id.values()
+            f"{number} | {', '.join(topics_of[article_id])} | {by_id[article_id].publisher} | "
+            f"{by_id[article_id].title}\n{_shortened(by_id[article_id].description)}"
+            for number, article_id in numbered.items()
         ),
         earlier="\n".join(
             f"{story.name} | {', '.join(story.topics)} | first reported "
@@ -93,20 +88,20 @@ def plan(
             for story in earlier
         ),
     )
-    shape = _answer(earlier)
-    answer = ask(request, shape, label="plan", cache=True)
+    answer = ask(request, _answer(earlier), label="plan")
     messages = [
         {"role": "user", "content": request},
         {"role": "assistant", "content": answer.model_dump_json()},
     ]
-    return check_plan(answer.stories, set(by_id), earlier), Conversation(messages, shape)
+    return check_plan(answer.stories, numbered, earlier), messages
 
 
-def check_plan(drafted: list, known: set[str], earlier: list[Earlier]) -> list[Planned]:
+def check_plan(drafted: list, numbered: dict[int, str], earlier: list[Earlier]) -> list[Planned]:
     """Turns Claude's plan into the stories to write.
 
-    Nothing here trusts the model: an article id that was never collected is
-    dropped, and so is a story left citing no article or in no topic. Each
+    Nothing here trusts the model: an article number that was not listed is
+    dropped, and so is a story left citing no article or in no topic. The
+    numbers become the articles' ids, which is how stories cite them on disk. Each
     earlier story can be continued by one story only; a second claim starts a
     thread of its own.
     """
@@ -114,10 +109,10 @@ def check_plan(drafted: list, known: set[str], earlier: list[Earlier]) -> list[P
     continued: set[str] = set()
     planned: list[Planned] = []
     for story in drafted:
-        cited = list(dict.fromkeys(story.article_ids))  # no repeats, order kept
-        article_ids = [article_id for article_id in cited if article_id in known]
-        if unknown := [article_id for article_id in cited if article_id not in known]:
-            print(f'[news] plan: dropped unknown ids {unknown} from "{story.label}"')
+        cited = list(dict.fromkeys(story.articles))  # no repeats, order kept
+        article_ids = [numbered[number] for number in cited if number in numbered]
+        if unknown := [number for number in cited if number not in numbered]:
+            print(f'[news] plan: dropped unknown article numbers {unknown} from "{story.label}"')
         topics = list(dict.fromkeys(story.topics))
         if not article_ids or not topics:
             print(f'[news] plan: dropped story with no article or topic: "{story.label}"')

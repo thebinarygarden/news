@@ -62,13 +62,17 @@ Run from this folder (`job/`). It needs [uv](https://docs.astral.sh/uv/), which 
 the right Python and the dependencies on first run.
 
 ```bash
-uv run job             # the day's briefing
-uv run job --local     # save to out/
+uv run job                          # the day's briefing
+uv run job --local                  # save to out/
+uv run job --local --day 2026-12-23   # remake a saved day from its articles
 ```
 
 - A normal run writes to the real bucket.
 - A day already saved is not made again.
-- Use `--local` to save the output locally. Useful for prompt changes.
+- Use `--local` to save the output locally. Useful for prompt changes: it also saves the
+  run's counts and cost to `out/<date>/run.json`.
+- Use `--day` to remake a past day from the articles saved for it, without reading the
+  feeds. Days build on the day before, so remake several oldest first.
 
 To call Claude from your own machine, sign in once with Anthropic's CLI; the SDK then uses
 that sign-in and there is no API key to store:
