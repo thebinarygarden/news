@@ -105,6 +105,7 @@ def ask[Answer: BaseModel](request: str, answer: type[Answer], label: str) -> An
     )
     print(
         f"[news] {label}: {usage.input_tokens} input, "
+        f"{usage.cache_creation_input_tokens or 0} cache written, "
         f"{usage.cache_read_input_tokens or 0} cached, {usage.output_tokens} output tokens"
     )
     return response.parsed_output

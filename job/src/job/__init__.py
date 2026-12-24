@@ -271,7 +271,8 @@ def run(args: list[str]) -> None:
     today = replay or datetime.now(ZoneInfo("America/New_York")).date()
     news, articles = todays_news(today, local, replay is not None)
     observed, days = todays_observations(today, news, local, replay is not None)
-    print(f"[news] done: {len(news['en'].stories)} stories")
+    cost = sum(usage.cost for usage in claude.spent)
+    print(f"[news] done: {len(news['en'].stories)} stories, ${cost:.2f}")
     if local:
         record(today.isoformat(), news, days, articles, time.monotonic() - started)
     if news["en"].reason == "error" or not observed:
