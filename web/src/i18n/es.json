@@ -13,7 +13,6 @@
   "source": "código",
   "news": {
     "topics": {
-      "general": "titulares",
       "world": "mundo",
       "business": "economía",
       "technology": "tecnología",
@@ -22,9 +21,12 @@
       "sports": "deportes",
       "entertainment": "cultura"
     },
+    "sources": "fuentes",
+    "top": "noticia principal",
     "today": "hoy",
     "note": "nota",
     "skipped": "hoy no hay nada que contar aquí.",
+    "loading": "cargando…",
     "none": "todavía no hay noticias.",
     "missing": "no hay noticias de ese día.",
     "error": "no se pudieron cargar las noticias."

@@ -14,6 +14,7 @@ export function Topics({
   story,
   show,
   topics,
+  busy,
 }: {
   /** the topic on screen */
   topic: Topic;
@@ -21,6 +22,8 @@ export function Topics({
   story?: string;
   show: (topic: Topic, story?: string) => void;
   topics: { id: Topic; label: string; stories: ReactNode }[];
+  /** another day is loading; this one stays until it arrives */
+  busy: boolean;
 }) {
   // The selected story is marked and scrolled to, and unmarked when the
   // selection moves on.
@@ -43,7 +46,7 @@ export function Topics({
   };
 
   return (
-    <div className="news-topics" onClick={follow}>
+    <div className="news-topics" aria-busy={busy} onClick={follow}>
       <Tabs
         value={topic}
         onChange={(value) => show(value as Topic)}

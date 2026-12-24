@@ -11,7 +11,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from job.files import Briefing
+from job.files import Stories
 from job.topics import Topic
 
 # A thread with no story for this many days is closed: a later story on the
@@ -25,9 +25,10 @@ Read = Callable[[str], str | None]
 class Earlier:
     """A story from a previous day."""
 
-    name: str  # `<date>/<topic>/<number>`
+    name: str  # `<date>/<number>`
     thread: str
     previous: str | None
+    topics: list[Topic]
     headline: str
     summary: str
 
@@ -36,29 +37,30 @@ class Earlier:
         return self.name.split("/")[0]
 
 
-def stories_on(day: str, topic: str, read: Read) -> list[Earlier]:
-    """The topic's stories on one day. English is read; Spanish holds the same stories."""
-    text = read(f"{day}/en/{topic}.json")
+def stories_on(day: str, read: Read) -> list[Earlier]:
+    """One day's stories. English is read; Spanish holds the same stories."""
+    text = read(f"{day}/en/stories.json")
     if not text:
         return []
     return [
         Earlier(
-            name=f"{day}/{topic}/{number}",
+            name=f"{day}/{number}",
             thread=story.thread,
             previous=story.previous,
+            topics=story.topics,
             headline=story.headline,
             summary=story.summary,
         )
-        for number, story in enumerate(Briefing.model_validate_json(text).stories, start=1)
+        for number, story in enumerate(Stories.model_validate_json(text).stories, start=1)
     ]
 
 
-def open_threads(today: date, topic: Topic, read: Read) -> list[Earlier]:
-    """The latest story of each thread seen in the last week, newest first."""
+def open_threads(today: date, read: Read) -> list[Earlier]:
+    """The latest story of each thread seen in the last week, in any topic, newest first."""
     latest: dict[str, Earlier] = {}
     for back in range(1, OPEN_DAYS + 1):
         day = (today - timedelta(days=back)).isoformat()
-        for story in stories_on(day, topic, read):
+        for story in stories_on(day, read):
             latest.setdefault(story.thread, story)
     return list(latest.values())
 
@@ -70,8 +72,8 @@ def history(name: str, read: Read) -> list[Earlier]:
     """
     chain: list[Earlier] = []
     while name:
-        day, topic, number = name.split("/")
-        stories = stories_on(day, topic, read)
+        day, number = name.split("/")
+        stories = stories_on(day, read)
         if int(number) > len(stories):
             break
         chain.append(stories[int(number) - 1])

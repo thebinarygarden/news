@@ -8,11 +8,13 @@ them as JSON files that the site in `web/` reads.
 
 1. **Collect.** Save every article from the last 26 hours of each topic's feeds. Only
    headlines and feed descriptions are read, never the article pages.
-2. **Summarize.** Claude picks each topic's top stories and writes them in both languages.
-   Every story cites the articles it came from. Top stories (`general`) come last, chosen
-   from their own feeds and every article the other topics' stories cite.
-3. **Reflect.** Claude reads the whole day and writes a thought for each topic, plus a few
-   notes on single stories.
+2. **Plan.** Claude reads every article from every topic at once and lists the day's
+   stories: each event once, with every topic it belongs to, every article that reports
+   it, the earlier story it continues, and whether it is one of the day's top stories.
+3. **Write.** Each story is written in its own call, in English and Spanish, from its own
+   articles and its past.
+4. **Observe.** From the written stories and their articles, Claude writes an
+   observation for each topic, plus a few notes on single stories.
 
 ## Topics and sources
 
@@ -22,8 +24,7 @@ Spanish.
 
 | Topic | Feeds | Publishers |
 |---|---|---|
-| `general` (top stories) | 6 | 6 |
-| `world` | 170 | 145 |
+| `world` | 176 | 146 |
 | `business` | 36 | 35 |
 | `technology` | 31 | 31 |
 | `science` | 20 | 19 |
@@ -46,13 +47,14 @@ and `web/shared/files.ts` holds the same shapes for the site: change both in one
 | File | Holds |
 |---|---|
 | `<date>/articles/<topic>.json` | Every article collected, cited or not |
-| `<date>/<language>/<topic>.json` | The topic's stories |
-| `<date>/<language>/day.json` | A thought per topic, and notes on stories |
+| `<date>/<language>/stories.json` | The day's stories, each once |
+| `<date>/<language>/day.json` | An observation per topic, and notes on stories |
 
-- A story has a headline, a summary and the ids of its articles.
+- A story has a headline, a summary, its topics, whether it is a top story, and the ids of
+  its articles.
 - English and Spanish hold the same stories in the same order.
 - A story that continues an earlier one points to it in `previous`.
-- A topic with no stories is marked `skipped`, with a reason.
+- A day with no stories is marked `skipped`, with a reason.
 
 ## Running it
 
@@ -60,14 +62,17 @@ Run from this folder (`job/`). It needs [uv](https://docs.astral.sh/uv/), which 
 the right Python and the dependencies on first run.
 
 ```bash
-uv run job                     # all topics
-uv run job world technology    # some topics
-uv run job --local health      # save to out/
+uv run job                          # the day's briefing
+uv run job --local                  # save to out/
+uv run job --local --day 2026-12-23   # remake a saved day from its articles
 ```
 
 - A normal run writes to the real bucket.
-- A topic already saved today is skipped.
-- Use `--local` to save the output locally. Useful for prompt changes.
+- A day already saved is not made again.
+- Use `--local` to save the output locally. Useful for prompt changes: it also saves the
+  run's counts and cost to `out/<date>/run.json`.
+- Use `--day` to remake a past day from the articles saved for it, without reading the
+  feeds. Days build on the day before, so remake several oldest first.
 
 To call Claude from your own machine, sign in once with Anthropic's CLI; the SDK then uses
 that sign-in and there is no API key to store:

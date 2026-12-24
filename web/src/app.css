@@ -20,6 +20,11 @@
 .news-topics > * {
   min-width: 0;
 }
+/* the last day, still on screen while the next loads */
+.news-topics[aria-busy='true'] {
+  opacity: 0.5;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
 /* the topics stay pinned under the header and the day bar while the
    stories scroll, as flora's site does its section nav */
 .news-topics .fl-tabs {
@@ -46,6 +51,28 @@
   backdrop-filter: blur(var(--blur-overlay));
 }
 /* the day on screen leads; the days either side are quieter */
+/* a day is loading: a short line slides along the day bar's lower edge */
+.news-days[data-loading]::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 30%;
+  height: 1px;
+  background: var(--text-body);
+  animation: news-loading 1s var(--ease-in-out) infinite alternate;
+}
+@keyframes news-loading {
+  to {
+    left: 70%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .news-days[data-loading]::after {
+    animation: none;
+    width: 100%;
+  }
+}
 .news-days [aria-current] {
   font: var(--type-body);
   font-weight: var(--weight-semibold);
@@ -101,6 +128,42 @@
   color: inherit;
   text-decoration: none;
 }
+/* a line under the headline: "top story", then every topic the story is in,
+   the one on screen as plain text */
+.news-story .news-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  font: var(--type-small);
+}
+/* one of the day's most important stories: a filled dot and a bold label,
+   the strongest text in the line */
+.news-meta .news-top {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--text-body);
+  font-weight: 600;
+}
+.news-meta .news-top::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.news-meta a {
+  color: var(--text-muted);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+}
+.news-meta a[aria-current] {
+  color: var(--text-body);
+  text-decoration: none;
+  pointer-events: none;
+}
 .news-story p {
   margin: 0;
   color: var(--text-muted);
@@ -126,7 +189,33 @@
   font: inherit;
   color: inherit;
 }
-/* a story's sources: every publisher once; a picked one lists its articles */
+/* a story's sources, closed under a "sources" toggle: every publisher once; a
+   picked one lists its articles */
+.news-sources summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font: var(--type-small);
+  color: var(--text-muted);
+  cursor: pointer;
+  list-style: none;
+}
+.news-sources summary::-webkit-details-marker {
+  display: none;
+}
+.news-sources summary:hover {
+  color: var(--text-body);
+}
+.news-sources-arrow {
+  display: inline-flex;
+  transition: transform var(--dur-1) var(--ease-out);
+}
+.news-sources[open] .news-sources-arrow {
+  transform: rotate(180deg);
+}
+.news-sources[open] summary {
+  margin-bottom: var(--space-3);
+}
 .news-sources-publishers {
   display: flex;
   flex-wrap: wrap;

@@ -110,8 +110,6 @@ export function App() {
     }
   });
 
-  // Notes on single stories; each sits under its story.
-  const thoughts = briefing.data?.thoughts ?? [];
   const older = days.data?.[at + 1];
   const newer = days.data?.[at - 1];
 
@@ -131,7 +129,9 @@ export function App() {
         <section className="news">
           {days.failed || briefing.failed ? (
             <EmptyState>{n.error}</EmptyState>
-          ) : !days.data ? null : !day ? (
+          ) : !days.data ? (
+            <EmptyState>{n.loading}</EmptyState>
+          ) : !day ? (
             <EmptyState>{n.none}</EmptyState>
           ) : missing || !topic ? (
             <EmptyState>{n.missing}</EmptyState>
@@ -143,10 +143,14 @@ export function App() {
                 view={{ topic, lang: locale }}
                 locale={locale}
                 today={n.today}
+                loading={!briefing.current}
                 open={open}
               />
+              {!briefing.data && <EmptyState>{n.loading}</EmptyState>}
               {briefing.data && (
                 <Topics
+                  // the last day stays on screen, dimmed, until the next arrives
+                  busy={!briefing.current}
                   topic={topic}
                   story={briefing.current ? asked.story : undefined}
                   show={(to, story) =>
@@ -157,11 +161,16 @@ export function App() {
                     label: n.topics[id],
                     stories: (
                       <Stories
-                        {...briefing.data!.topics[id]}
+                        // the topic's stories, top stories first, otherwise in the day's order
+                        stories={briefing
+                          .data!.stories.filter((story) => story.topics.includes(id))
+                          .sort((a, b) => Number(b.top) - Number(a.top))}
+                        articles={briefing.data!.articles}
+                        observation={briefing.data!.observations[id] ?? null}
+                        notes={briefing.data!.notes}
                         topic={id}
                         day={day}
                         latest={day === days.data?.[0]}
-                        thoughts={thoughts}
                         locale={locale}
                         labels={n}
                         open={open}

@@ -4,7 +4,6 @@ from typing import Literal, get_args
 # line up with what other news tools call the same sections. The news page
 # (`web/shared/files.ts`) and the bucket files use these same ids.
 Topic = Literal[
-    "general",
     "world",
     "business",
     "technology",

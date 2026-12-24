@@ -14,16 +14,14 @@ class Feed:
 # that fails is logged and skipped, so a dead URL here never stops the run. Each feed gives
 # at most `MAX_PER_FEED` items (fetch.py), so no one publisher crowds out the rest.
 FEEDS: dict[Topic, list[Feed]] = {
-    "general": [
+    "world": [
+        # Front pages, read for the day's biggest stories
         Feed("BBC News", "https://feeds.bbci.co.uk/news/rss.xml"),
         Feed("The Guardian", "https://www.theguardian.com/international/rss"),
         Feed("PBS NewsHour", "https://www.pbs.org/newshour/feeds/rss/headlines"),
-        # Europe
         Feed("DW", "https://rss.dw.com/rdf/rss-en-top"),
         Feed("Euronews", "https://www.euronews.com/rss"),
         Feed("RFI", "https://www.rfi.fr/en/rss"),
-    ],
-    "world": [
         Feed("BBC News", "https://feeds.bbci.co.uk/news/world/rss.xml"),
         Feed("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml"),
         Feed("The Guardian", "https://www.theguardian.com/world/rss"),

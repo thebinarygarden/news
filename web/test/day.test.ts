@@ -1,44 +1,42 @@
 import { expect, test } from 'vitest';
 import { loadDay, type Read } from '../server/day.ts';
 
+const story = (headline: string, more: Record<string, unknown> = {}) => ({
+  headline,
+  summary: '',
+  topics: ['world'],
+  top: false,
+  article_ids: [],
+  thread: '',
+  previous: null,
+  ...more,
+});
+
 // A bucket of three days: a story on the 16th continues one from the 15th,
-// which continues one from the 14th.
+// which continues one from the 14th, in another topic.
 const files: Record<string, unknown> = {
-  '2026-12-14/en/world.json': {
+  '2026-12-14/en/stories.json': {
+    status: 'published',
+    stories: [story('first', { topics: ['business'], thread: '2026-12-14/1' })],
+  },
+  '2026-12-15/en/stories.json': {
     status: 'published',
     stories: [
-      {
-        headline: 'first',
-        summary: '',
-        article_ids: [],
-        thread: '2026-12-14/world/1',
-        previous: null,
-      },
+      story('other'),
+      story('second', { thread: '2026-12-14/1', previous: '2026-12-14/1' }),
     ],
   },
-  '2026-12-15/en/world.json': {
+  '2026-12-16/en/stories.json': {
     status: 'published',
     stories: [
-      { headline: 'other', summary: '', article_ids: [], thread: '', previous: null },
-      {
-        headline: 'second',
-        summary: '',
-        article_ids: [],
-        thread: '2026-12-14/world/1',
-        previous: '2026-12-14/world/1',
-      },
-    ],
-  },
-  '2026-12-16/en/world.json': {
-    status: 'published',
-    stories: [
-      {
-        headline: 'third',
+      story('third', {
         summary: 'what happened',
-        article_ids: ['a1'],
-        thread: '2026-12-14/world/1',
-        previous: '2026-12-15/world/2',
-      },
+        topics: ['world', 'business'],
+        top: true,
+        article_ids: ['a1', 'b1'],
+        thread: '2026-12-14/1',
+        previous: '2026-12-15/2',
+      }),
     ],
   },
   '2026-12-16/articles/world.json': [
@@ -51,48 +49,40 @@ const files: Record<string, unknown> = {
     },
     { id: 'a2', title: 'not cited', url: 'https://example.org', publisher: 'Other' },
   ],
+  '2026-12-16/articles/business.json': [
+    { id: 'b1', title: 'b title', url: 'https://example.net', publisher: 'Biz' },
+  ],
   '2026-12-16/en/day.json': {
-    thoughts: [{ text: 'a thought', stories: ['world/1'] }],
-    topic_thoughts: { world: 'the world today' },
+    observations: { world: 'the world today' },
+    notes: [{ text: 'a note', story: 1 }],
   },
 };
 const read: Read = async <T>(path: string) => (files[path] as T) ?? null;
 
-test('a day holds its thoughts and every topic', async () => {
+test('a day holds its stories, numbered, with their pasts across topics', async () => {
   const day = await loadDay(read, '2026-12-16', 'en');
-  expect(day.thoughts).toEqual([{ text: 'a thought', stories: ['world/1'] }]);
-  expect(Object.keys(day.topics)).toHaveLength(8);
-  expect(day.topics.world.stories[0]?.headline).toBe('third');
-  expect(day.topics.world.articles[0]?.publisher).toBe('Example');
-  expect(day.topics.world.thought).toBe('the world today');
+  expect(day.stories).toHaveLength(1);
+  const [third] = day.stories;
+  expect(third?.number).toBe(1);
+  expect(third?.topics).toEqual(['world', 'business']);
+  expect(third?.top).toBe(true);
+  expect(third?.history).toEqual([
+    { date: '2026-12-15', number: '2', topic: 'world', headline: 'second' },
+    { date: '2026-12-14', number: '1', topic: 'business', headline: 'first' },
+  ]);
+  expect(day.observations).toEqual({ world: 'the world today' });
+  expect(day.notes).toEqual([{ text: 'a note', story: 1 }]);
 });
 
-test('a topic sends only the articles its stories cite, and what the page shows', async () => {
+test('only cited articles are sent, from any topic, with only what the page shows', async () => {
   const day = await loadDay(read, '2026-12-16', 'en');
-  expect(day.topics.world.articles).toEqual([
+  expect(day.articles).toEqual([
     { id: 'a1', title: 'a title', url: 'https://example.com', publisher: 'Example' },
+    { id: 'b1', title: 'b title', url: 'https://example.net', publisher: 'Biz' },
   ]);
 });
 
-test("a story's earlier days come newest first", async () => {
-  const day = await loadDay(read, '2026-12-16', 'en');
-  expect(day.topics.world.histories).toEqual([
-    [
-      { date: '2026-12-15', topic: 'world', number: '2', headline: 'second' },
-      { date: '2026-12-14', topic: 'world', number: '1', headline: 'first' },
-    ],
-  ]);
-});
-
-test('a topic or day that was not written is empty, not an error', async () => {
-  const day = await loadDay(read, '2026-12-16', 'en');
-  expect(day.topics.health).toEqual({
-    stories: [],
-    articles: [],
-    histories: [],
-    thought: null,
-  });
-  const none = await loadDay(read, '2026-01-01', 'es');
-  expect(none.thoughts).toEqual([]);
-  expect(none.topics.world.stories).toEqual([]);
+test('a day without files is empty, not an error', async () => {
+  const day = await loadDay(read, '2026-12-01', 'es');
+  expect(day).toEqual({ stories: [], articles: [], observations: {}, notes: [] });
 });
