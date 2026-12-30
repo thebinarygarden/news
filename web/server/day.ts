@@ -63,5 +63,6 @@ export async function loadDay(
     articles: [...articles.values()],
     observations: notes?.observations ?? {},
     notes: notes?.notes ?? [],
+    cost: file?.cost === undefined ? null : file.cost + (notes?.cost ?? 0),
   };
 }

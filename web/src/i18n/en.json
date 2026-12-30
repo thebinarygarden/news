@@ -11,6 +11,7 @@
     "legal": "© 2026 binary garden · agpl"
   },
   "source": "source",
+  "cost": "cost to make each day",
   "news": {
     "topics": {
       "world": "world",

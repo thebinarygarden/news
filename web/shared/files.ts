@@ -40,6 +40,8 @@ export interface Story {
 export interface StoriesFile {
   status: 'published' | 'skipped';
   stories: Story[];
+  /** what the Claude calls that made this file cost, in US dollars; absent on older days */
+  cost?: number;
 }
 
 export interface Note {
@@ -53,6 +55,8 @@ export interface DayFile {
   /** one for each topic with stories */
   observations: Partial<Record<Topic, string>>;
   notes: Note[];
+  /** what the Claude call that made this file cost, in US dollars; absent on older days */
+  cost?: number;
 }
 
 export interface Article {
@@ -86,4 +90,6 @@ export interface Day {
   articles: Article[];
   observations: Partial<Record<Topic, string>>;
   notes: Note[];
+  /** what the day cost to make, in US dollars; null when its files do not say */
+  cost: number | null;
 }

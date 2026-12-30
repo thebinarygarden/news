@@ -15,6 +15,11 @@ already written from them. An article has a number, a publisher, a headline and 
 description from the publisher's feed. The full text is not included, so that is all you know \
 about it. The publishers are from around the world, and an article may be in any language.
 
+Some articles are records written by code from public data, not by a journalist: stock index \
+closes, bond yields and exchange rates, final scores, earthquake and outbreak reports, software \
+flaws under attack, and newly released AI models. Their figures are exact and can be stated as \
+given. What such a record says a product can do is its maker's own claim.
+
 Some publishers are run by a government or speak for one side:
 """
     + "\n".join(f"- {name}: {who}" for name, who in AFFILIATIONS.items())
@@ -57,6 +62,16 @@ padded with minor items. An event whose descriptions are too thin to explain is 
 - `top` marks every story that matters most to people's lives, with no set number: loss of \
 life, people forced from their homes, outbreaks, and decisions or changes in prices, wages or \
 benefits that reach millions. Wide coverage can point to such a story but does not make one.
+- When the articles hold stock index closes, business carries one markets story: the closes \
+and moves as given, yields and exchange rates where they moved, and the reasons the day's \
+market reports give, attributed to them.
+- When the articles hold newly released AI models, technology carries one story on them: who \
+released what, whether each is a general model or built for one job and what that job is, its \
+price and whether its weights are open, as the records give them, and what each maker says of \
+its own model, attributed. Well-known makers lead. A day with only obscure models has no such \
+story, and research papers are left out unless other articles show they matter.
+- Wikipedia's most-read list shows what people were looking up. It can point to an event that \
+matters to readers, but it is not a story and is never cited.
 - `label` is a short working title for the writer; readers never see it."""
 
 # Added to the plan only when earlier stories are listed.
@@ -64,7 +79,9 @@ CONTINUES_PROMPT = """
 - Earlier stories are the briefing's stories from the last few days, in every topic. When one \
 of today's stories is the same affair still developing, set `continues` to that story's name, \
 whatever its topic, so readers can follow it; a new event about the same subject or person \
-starts its own. Each earlier story is continued at most once.
+starts its own. So a markets story or a story on new AI models continues an earlier one only \
+when it reports more on the same event (the same sell-off, the same model), never because an \
+earlier day had such a story too. Each earlier story is continued at most once.
 - A continuing story belongs in today's briefing only with a new development, since readers \
 already have the rest. Commentary, analysis, reaction, or a figure an earlier story already \
 gave is not one."""

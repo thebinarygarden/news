@@ -10,6 +10,7 @@ import { useLocale } from './i18n/index.tsx';
 
 // Every answer asked for in this visit, kept: a day already read, or loaded
 // ahead, opens at once. A failed request is forgotten, so it can be asked again.
+const COSTS = 'news:costs';
 const asking = new Map<string, Promise<unknown>>();
 const answered = new Map<string, unknown>();
 
@@ -115,16 +116,34 @@ export function App() {
 
   // Once a day is on screen, the days either side load in the background, so
   // stepping to them shows them at once.
-  useEffect(() => {
-    if (!briefing.current) return;
-    for (const near of [older, newer]) {
-      if (near) load(`/api/days/${near}?lang=${locale}`).catch(() => {});
+  const near = (to?: string) =>
+    briefing.current && to ? `/api/days/${to}?lang=${locale}` : null;
+  const before = useJson<Day>(near(older));
+  const after = useJson<Day>(near(newer));
+
+  // Whether each day's cost is shown is the reader's choice, kept between visits.
+  const [costly, setCostly] = useState(() => {
+    try {
+      return localStorage.getItem(COSTS) === 'shown';
+    } catch {
+      return false; // a private window can refuse storage
     }
-  }, [briefing.current, older, newer, locale]);
+  });
+  const costs = {
+    shown: costly,
+    show: (shown: boolean) => {
+      setCostly(shown);
+      try {
+        localStorage.setItem(COSTS, shown ? 'shown' : 'hidden');
+      } catch {
+        // The choice still holds until the page reloads.
+      }
+    },
+  };
 
   return (
     <>
-      <SiteNav />
+      <SiteNav costs={costs} />
       <main>
         <section className="news">
           {days.failed || briefing.failed ? (
@@ -143,6 +162,15 @@ export function App() {
                 view={{ topic, lang: locale }}
                 locale={locale}
                 today={n.today}
+                costs={
+                  costly
+                    ? {
+                        [day]: briefing.current ? briefing.data?.cost : null,
+                        ...(older && { [older]: before.current ? before.data?.cost : null }),
+                        ...(newer && { [newer]: after.current ? after.data?.cost : null }),
+                      }
+                    : {}
+                }
                 loading={!briefing.current}
                 open={open}
               />
