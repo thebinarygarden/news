@@ -41,6 +41,10 @@ uv run pytest                      # no network, bucket or Claude
   Run: some publishers block Google Cloud's addresses but work from a developer machine.
   A publisher run by a government or speaking for one side also gets an entry in
   `AFFILIATIONS`, which tells Claude to attribute its claims.
+- `data.py` writes articles from public data (index closes, model listings, scores): one
+  function per source, taking the time of the run. A source gives only what is new since
+  the last run, since nothing else stops a repeat, and builds each link so that it is new
+  each day. Its figures are copied from the data, never worked out by Claude.
 - An article's id is a hash of its cleaned URL (`fetch.py`), stable across runs and days.
   Every fetched article is saved to `<date>/articles/<topic>.json`, cited or not. Never
   remove one: a refetch merges into the file. An article saved yesterday is skipped today.
@@ -64,6 +68,8 @@ uv run pytest                      # no network, bucket or Claude
 - `--day` reads the day's saved articles, never the feeds. A day builds on the day
   before, so remake several days oldest first.
 - A `--local` run saves its counts and cost to `out/<date>/run.json`. 
+- Each stories and day file records what the Claude calls that made it cost. The page
+  adds the two and shows the sum, so a file made again in a later run still counts once.
 - `prompts.py`: the system prompt holds what the material is and the rules for any task;
   editorial choices go in the task prompts. The observe task and its answer say
   "observations" and "notes": asking for "thoughts" is declined by the safety classifier.

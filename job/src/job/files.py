@@ -41,6 +41,8 @@ class Stories(BaseModel):
     # Why a skipped day has no stories; None when published.
     reason: Literal["no_articles", "no_stories", "error"] | None = None
     stories: list[Story] = []
+    # What the Claude calls that made this file cost, in US dollars.
+    cost: float = 0
 
 
 class Note(BaseModel):
@@ -57,3 +59,5 @@ class Day(BaseModel):
     # One for each topic with stories: what its stories show.
     observations: dict[Topic, str] = {}
     notes: list[Note] = []
+    # What the Claude call that made this file cost, in US dollars.
+    cost: float = 0

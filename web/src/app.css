@@ -34,8 +34,8 @@
   background: oklch(from var(--surface-page) l c h / 0.9);
   backdrop-filter: blur(var(--blur-overlay));
 }
-/* the day control: centred at the top of the page, and pinned under the
-   header once scrolled past */
+/* the day control: the days and the way back to the latest, centred together
+   at the top of the page, and pinned under the header once scrolled past */
 .news-days {
   position: sticky;
   top: 60px;
@@ -77,11 +77,22 @@
   font: var(--type-body);
   font-weight: var(--weight-semibold);
 }
-/* the way back to the latest day sits at the right edge, so the day on
-   screen stays centred whether it shows or not */
-.news-days .fl-btn {
+.news-day {
+  position: relative;
+}
+/* what a day cost to make: a small caption hanging under its date, taking no
+   room in the row */
+.news-cost {
   position: absolute;
-  right: 0;
+  top: 100%;
+  left: 50%;
+  translate: -50% -3px;
+  font: var(--type-label);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-regular);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .news-days a:not(.fl-btn) {
   display: inline-flex;

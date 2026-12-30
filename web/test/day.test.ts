@@ -84,5 +84,22 @@ test('only cited articles are sent, from any topic, with only what the page show
 
 test('a day without files is empty, not an error', async () => {
   const day = await loadDay(read, '2026-12-01', 'es');
-  expect(day).toEqual({ stories: [], articles: [], observations: {}, notes: [] });
+  expect(day).toEqual({
+    stories: [],
+    articles: [],
+    observations: {},
+    notes: [],
+    cost: null,
+  });
+});
+
+test("a day's cost is what its stories and its observations cost together", async () => {
+  const costed: Read = async <T>(path: string) =>
+    ({
+      '2026-12-30/en/stories.json': { status: 'published', stories: [], cost: 2.53 },
+      '2026-12-30/en/day.json': { observations: {}, notes: [], cost: 0.29 },
+    })[path] as T ?? null;
+  expect((await loadDay(costed, '2026-12-30', 'en')).cost).toBeCloseTo(2.82);
+  // a day made before costs were recorded
+  expect((await loadDay(read, '2026-12-16', 'en')).cost).toBeNull();
 });

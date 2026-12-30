@@ -4,7 +4,8 @@
 
 A run has four steps, and `files.py` describes what they write:
 
-1. Collect every topic's articles from its feeds and save all of them.
+1. Collect every topic's articles, from its feeds and from public data (`data.py`),
+   and save all of them.
 2. Plan the day in one call that reads every article: the day's stories, each
    once, with every topic it belongs to, all its articles from any topic, the
    earlier story it continues (`threads.py`) and whether it is a top story.
@@ -35,6 +36,7 @@ from functools import partial
 from zoneinfo import ZoneInfo
 
 from job import claude, store
+from job.data import fetch_data
 from job.fetch import Article, fetch_topic
 from job.files import Day, Stories, Story
 from job.observe import observe
@@ -73,7 +75,8 @@ def collect(today: date, topic: Topic, read: Read, local: bool, replay: bool) ->
             for row in saved
         ]
         return [article for article in found if article.id not in reported]
-    articles = [article for article in fetch_topic(topic) if article.id not in reported]
+    found = fetch_topic(topic) + fetch_data(topic)
+    articles = [article for article in found if article.id not in reported]
     earlier = None if local else read(file)
     rows = {row["id"]: row for row in json.loads(earlier)} if earlier else {}
     for article in articles:
@@ -155,11 +158,12 @@ def todays_news(today: date, local: bool, replay: bool) -> tuple[News, int]:
         print(f"[news] stories: failed: {error!r}")
         reason = "error"
     news: News = {}
+    cost = round(sum(usage.cost for usage in claude.spent), 4)
     for language, file in files.items():
         if reason:
-            news[language] = Stories(status="skipped", reason=reason)
+            news[language] = Stories(status="skipped", reason=reason, cost=cost)
         else:
-            news[language] = Stories(status="published", stories=stories[language])
+            news[language] = Stories(status="published", stories=stories[language], cost=cost)
         store.write(file, news[language].model_dump_json(indent=2), local)
     english = news["en"].stories
     counts = (
@@ -192,12 +196,15 @@ def todays_observations(
             return True, {
                 language: Day.model_validate_json(text) for language, text in found.items()
             }
+    before = sum(usage.cost for usage in claude.spent)
     try:
         days = observe(day, news["en"].stories, read)
     except Exception as error:  # the stories are saved; only the observations are retried
         print(f"[news] day: failed: {error!r}")
         days = {language: Day(status="skipped", reason="error") for language in LANGUAGES}
+    cost = round(sum(usage.cost for usage in claude.spent) - before, 4)
     for language, file in files.items():
+        days[language].cost = cost
         store.write(file, days[language].model_dump_json(indent=2), local)
     written = days["en"]
     counts = f"{len(written.observations)} observations, {len(written.notes)} notes"

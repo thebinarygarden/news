@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime
 import pytest
 
 import job
-from job import fetch
+from job import data, fetch
 from job.feeds import AFFILIATIONS, FEEDS
 from job.fetch import Article
 from job.files import Day, Note, Stories, Story
@@ -152,6 +152,7 @@ def run(monkeypatch):
     class Run:
         files: dict[str, str] = {}
         articles = [article("https://x/a")]
+        data: list[Article] = []  # articles made from public data, added to every topic
         planned: list[Planned] | None = None  # None: one story citing the first article
         plans = 0
         written: list[str] = []
@@ -198,6 +199,7 @@ def run(monkeypatch):
         job.store, "write", lambda path, text, local: state.files.__setitem__(path, text)
     )
     monkeypatch.setattr(job, "fetch_topic", lambda topic: state.fetch(topic))
+    monkeypatch.setattr(job, "fetch_data", lambda topic: list(state.data))
     monkeypatch.setattr(job, "plan", plan)
     monkeypatch.setattr(job, "write_story", write_story)
     monkeypatch.setattr(job, "observe", observe)
@@ -215,6 +217,23 @@ def test_a_run_writes_one_file_of_stories_per_language_and_observes_them(run):
     assert Day.model_validate_json(run.files["2026-12-20/es/day.json"]).observations == {
         "world": "w"
     }
+
+
+def test_each_file_records_what_its_own_claude_calls_cost(run, monkeypatch):
+    def usage(label: str, output: int) -> job.claude.Usage:
+        return job.claude.Usage(label, input=0, cache_write=0, cache_read=0, output=output)
+
+    monkeypatch.setattr(job.claude, "spent", [usage("plan", 100_000)])  # $2.00 of output
+    real = job.observe
+
+    def observe(day, made, read):
+        job.claude.spent.append(usage("day", 50_000))  # $1.00
+        return real(day, made, read)
+
+    monkeypatch.setattr(job, "observe", observe)
+    run.go()
+    assert saved(run).cost == 2.0
+    assert Day.model_validate_json(run.files["2026-12-20/es/day.json"]).cost == 1.0
 
 
 def test_a_second_run_in_a_day_makes_nothing_again(run):
@@ -414,3 +433,154 @@ def test_every_affiliation_names_a_publisher_in_the_feeds():
 
 def test_every_topic_has_feeds():
     assert set(FEEDS) == set(TOPICS)
+
+
+# ------------------------------------------------------------- data
+
+NOW = datetime(2026, 12, 30, 11, tzinfo=UTC)  # 06:00 in New York: yesterday is the 29th
+
+
+def served(monkeypatch, answer) -> None:
+    """Every address the data sources read answers with `answer`, as JSON, or as it is."""
+    body = answer if isinstance(answer, bytes) else json.dumps(answer).encode()
+    monkeypatch.setattr(data, "_get", lambda url: body)
+
+
+def test_a_data_article_joins_the_feeds_articles(run):
+    run.data = [article("https://x/data")]
+    run.go()
+    saved_ids = {row["id"] for row in json.loads(run.files["2026-12-20/articles/world.json"])}
+    assert saved_ids == {article("https://x/a").id, article("https://x/data").id}
+
+
+def test_a_data_source_that_fails_is_skipped(monkeypatch):
+    def broken(now):
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(data, "SOURCES", {"world": [broken, lambda now: [article("https://x/a")]]})
+    assert [found.url for found in data.fetch_data("world")] == ["https://x/a"]
+
+
+def test_every_data_source_feeds_a_real_topic():
+    assert set(data.SOURCES) <= set(TOPICS)
+
+
+def test_a_hosted_model_is_listed_once_when_new_and_never_by_an_alias(monkeypatch):
+    def model(name, created):
+        return {"id": name, "name": name, "created": created.timestamp(), "pricing": {}}
+
+    served(
+        monkeypatch,
+        {
+            "data": [
+                model("lab/new:batch", NOW),
+                model("lab/new", NOW),
+                model("~lab/latest", NOW),
+                model("lab/old", datetime(2026, 12, 1, tzinfo=UTC)),
+            ]
+        },
+    )
+    assert [found.url for found in data.hosted_models(NOW)] == ["https://openrouter.ai/lab/new"]
+
+
+def test_an_open_model_is_reported_once_at_two_days_old_unless_built_on_another(monkeypatch):
+    def model(name, created, likes=500, base=None):
+        return {
+            "id": f"lab/{name}",
+            "createdAt": created,
+            "likes": likes,
+            "cardData": {"license": "mit", "base_model": base},
+        }
+
+    served(
+        monkeypatch,
+        [
+            model("settled", "2026-12-28T10:00:00.000Z"),
+            model("too-new", "2026-12-29T12:00:00.000Z"),
+            model("reported-earlier", "2026-12-26T10:00:00.000Z"),
+            model("unnoticed", "2026-12-28T10:00:00.000Z", likes=3),
+            model("copy", "2026-12-28T10:00:00.000Z", base="other/settled"),
+        ],
+    )
+    found = data.open_models(NOW)
+    assert [model.url for model in found] == ["https://huggingface.co/lab/settled"]
+    assert "License: mit." in found[0].description
+
+
+def chart(*closes: float | None) -> dict:
+    """An index whose sessions open at 14:30 UTC and last 6.5 hours, one a day up to
+    the 30th."""
+    opened = datetime(2026, 12, 30, 14, 30, tzinfo=UTC).timestamp()
+    stamps = [opened - 86400 * back for back in reversed(range(len(closes)))]
+    hours = {"regular": {"start": opened, "end": opened + 23400}}
+    return {
+        "chart": {
+            "result": [
+                {
+                    "meta": {"currentTradingPeriod": hours},
+                    "timestamp": stamps,
+                    "indicators": {"quote": [{"close": list(closes)}]},
+                }
+            ]
+        }
+    }
+
+
+def test_an_index_reports_its_last_finished_session_against_the_one_before(monkeypatch):
+    # At 11:00 UTC on the 30th that day's session has not opened: the 29th is the last.
+    served(monkeypatch, chart(100.0, 110.0, 105.0))
+    assert data._last_close("^X", NOW) == "29 December 2026: 110.00, up 10.00%"
+
+
+def test_an_index_that_has_not_closed_since_the_last_run_is_left_out(monkeypatch):
+    # No close on the 29th, a holiday: the 28th was reported the day before.
+    served(monkeypatch, chart(100.0, 110.0, None, None))
+    assert data._last_close("^X", NOW) is None
+
+
+def test_treasury_yields_are_given_only_for_yesterday(monkeypatch):
+    head = b'Date,"3 Mo","2 Yr","10 Yr","30 Yr"\n'
+    served(monkeypatch, head + b"12/29/2026,4.47,4.85,5.07,5.46\n12/28/2026,4.50,4.85,5.04,5.44\n")
+    [found] = data.treasury_yields(NOW)
+    assert "10-year 5.07% (5.04% the day before)" in found.description
+    served(monkeypatch, head + b"12/28/2026,4.50,4.85,5.04,5.44\n12/24/2026,4.46,4.85,5.04,5.43\n")
+    assert data.treasury_yields(NOW) == []
+
+
+def test_exchange_rates_compare_yesterday_with_the_rate_before(monkeypatch):
+    served(
+        monkeypatch,
+        b'<Cube><Cube time="2026-12-30"><Cube currency="USD" rate="1.0597"/></Cube>'
+        b'<Cube time="2026-12-29"><Cube currency="USD" rate="1.1000"/></Cube>'
+        b'<Cube time="2026-12-28"><Cube currency="USD" rate="1.0000"/></Cube></Cube>',
+    )
+    [found] = data.exchange_rates(NOW)
+    assert "1.1000 US dollars (up 10.00%)" in found.description
+
+
+def test_scores_give_finished_games_only_home_side_first(monkeypatch):
+    def game(done, home, away):
+        sides = [
+            {"homeAway": "away", "score": away, "team": {"displayName": "Away"}},
+            {"homeAway": "home", "score": home, "team": {"displayName": "Home"}},
+        ]
+        return {"status": {"type": {"completed": done}}, "competitions": [{"competitors": sides}]}
+
+    board = {
+        "leagues": [{"name": "League"}],
+        "events": [game(True, "2", "1"), game(False, "0", "0")],
+    }
+    served(monkeypatch, board)
+    [found] = data._results("soccer/x", "soccer/x", NOW)
+    assert found.title == "League results, 29 December 2026"
+    assert found.description == "Final scores, home side first: Home 2, Away 1."
+
+
+def test_most_read_leaves_out_wikipedias_own_pages(monkeypatch):
+    pages = [
+        {"article": "Main_Page", "views": 9},
+        {"article": "Special:Search", "views": 8},
+        {"article": "Cuba", "views": 7},
+    ]
+    served(monkeypatch, {"items": [{"articles": pages}]})
+    assert data.most_read(NOW)[0].description == "Pages by number of views: Cuba (7)."

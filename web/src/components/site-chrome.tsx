@@ -11,11 +11,25 @@ const SOURCE = 'https://github.com/thebinarygarden/news';
 // Each language is named in itself, so it reads the same in every locale.
 const names = { en: 'english', es: 'español' };
 
+/** Whether each day's cost is shown, and the way to change it. */
+export interface Costs {
+  shown: boolean;
+  show: (shown: boolean) => void;
+}
+
 /** The small controls in the header. */
-export function SiteActions() {
+export function SiteActions({ costs }: { costs: Costs }) {
   const { locale, t, setLocale } = useLocale();
   return (
     <>
+      <IconButton
+        label={t.cost}
+        variant={costs.shown ? 'outline' : 'ghost'}
+        aria-pressed={costs.shown}
+        onClick={() => costs.show(!costs.shown)}
+      >
+        $
+      </IconButton>
       <LocaleToggleButton
         locales={locales.map((value) => ({ value, label: names[value] }))}
         value={locale}
@@ -31,7 +45,7 @@ export function SiteActions() {
 }
 
 /** The brand leads back to the trunk. */
-export function SiteNav() {
+export function SiteNav({ costs }: { costs: Costs }) {
   const { t } = useLocale();
   return (
     <SiteHeader
@@ -43,7 +57,7 @@ export function SiteNav() {
       }
       brandHref={TRUNK}
       labels={t.flora.header}
-      actions={<SiteActions />}
+      actions={<SiteActions costs={costs} />}
     />
   );
 }
