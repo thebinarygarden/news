@@ -200,6 +200,10 @@
   font: inherit;
   color: inherit;
 }
+/* the way to show all of a long story's days sits flush under its timeline */
+.news-earlier-more {
+  justify-self: start;
+}
 /* a story's sources, closed under a "sources" toggle: every publisher once; a
    picked one lists its articles */
 .news-sources summary {
