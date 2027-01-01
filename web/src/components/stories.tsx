@@ -1,4 +1,4 @@
-import { EmptyState, Note, Timeline } from '@binarygarden/flora/ui';
+import { EmptyState, Note } from '@binarygarden/flora/ui';
 import type {
   Article,
   DayStory,
@@ -9,7 +9,7 @@ import type {
 import { newsAddress, type View } from '../address.ts';
 import type { Dict } from '../i18n/index.tsx';
 import { shortDate } from '../short-date.ts';
-import { DayLink } from './day-link.tsx';
+import { Earlier } from './earlier.tsx';
 import { Sources } from './sources.tsx';
 
 /** A topic's day: its observation, then its stories, top stories first. */
@@ -90,30 +90,12 @@ export function Stories({
             )}
             {story.history.length > 0 ? (
               // a continuing story: today's summary heads its timeline
-              <Timeline
-                className="news-earlier"
-                items={[
-                  {
-                    label: latest ? n.today : shortDate(day, locale),
-                    content: <p>{story.summary}</p>,
-                  },
-                  ...story.history.map((earlier) => ({
-                    label: shortDate(earlier.date, locale),
-                    content: (
-                      <DayLink
-                        day={earlier.date}
-                        view={{
-                          topic: earlier.topic,
-                          story: earlier.number,
-                          lang: locale,
-                        }}
-                        open={open}
-                      >
-                        {earlier.headline}
-                      </DayLink>
-                    ),
-                  })),
-                ]}
+              <Earlier
+                story={story}
+                label={latest ? n.today : shortDate(day, locale)}
+                locale={locale}
+                labels={n}
+                open={open}
               />
             ) : (
               <p>{story.summary}</p>
